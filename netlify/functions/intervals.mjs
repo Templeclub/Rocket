@@ -20,7 +20,7 @@ const KEY = 'snapshot';
 
 const FIELDS = [
   'id', 'start_date_local', 'start_date', 'type', 'name', 'moving_time', 'elapsed_time', 'distance', 'total_elevation_gain',
-  'average_heartrate', 'icu_average_watts', 'average_watts', 'trainer', 'icu_rpe', 'perceived_exertion', 'source', 'oauth_client_name', 'device_name', '_note',
+  'average_heartrate', 'icu_average_watts', 'average_watts', 'icu_ignore_power', 'trainer', 'icu_rpe', 'perceived_exertion', 'source', 'oauth_client_name', 'device_name', '_note',
 ];
 
 const json = (data, status = 200) =>

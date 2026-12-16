@@ -11,6 +11,19 @@ import { SportGlyph } from './SportGlyph';
 /** Provenance d'un réalisé récupéré automatiquement. */
 const sourceLabel = (a: Activity) => (a.source === 'strava' ? ' · Strava' : a.source === 'intervals' ? ` · ${ORIGIN_LABEL[a.origin ?? 'other']}` : '');
 
+/** Le réalisé en une ligne : durée, distance, dénivelé, puissance moyenne. */
+export function doneParts(a: Activity): string[] {
+  return [
+    formatDuration(a.durationSec),
+    a.distanceM ? `${(a.distanceM / 1000).toFixed(1)} km` : '',
+    a.elevationM ? `${a.elevationM} m D+` : '',
+    a.avgPower ? `${a.avgPower} W` : '',
+  ].filter(Boolean);
+}
+
+/** Foot et course à pied : seul le réalisé compte, le prévu n'est pas rappelé. */
+const hidePlannedWhenDone = (s: PlannedSession) => s.sport === 'football' || s.sport === 'run';
+
 const statusStyle: Record<string, string> = {
   prévue: 'text-muted',
   reportée: 'text-warn',
@@ -56,19 +69,28 @@ export function SessionCard({ session, activity, issue }: { session: PlannedSess
             </span>
           )}
         </div>
-        <div className="text-[13px] text-muted mt-0.5 flex flex-wrap items-center gap-x-1.5 tabular-nums">
-          <span>{formatDuration(session.targetDurationMin * 60)}</span>
-          {session.targetDistanceKm ? <span>· {session.targetDistanceKm} km</span> : null}
-          {session.targetElevationM ? <span>· {session.targetElevationM} m D+</span> : null}
-          {status !== 'prévue' && <span className={statusStyle[status]}>· {status}</span>}
-          {session.originalDate && pending && <span className="text-warn">(du {labelShort(session.originalDate)})</span>}
-          {activity && (
-            <span className="text-ok">
-              · fait {formatDuration(activity.durationSec)}
-              {sourceLabel(activity)}
-            </span>
-          )}
-        </div>
+        {activity ? (
+          // Réalisé d'abord (vert, gras), puis le prévu de base en discret (sauf foot et course).
+          <div className="text-[13px] text-muted mt-0.5 flex flex-wrap items-center gap-x-1.5 tabular-nums">
+            <span className="text-ok font-semibold">{doneParts(activity).join(' · ')}</span>
+            {sourceLabel(activity) && <span className="text-ok">{sourceLabel(activity)}</span>}
+            {!hidePlannedWhenDone(session) && (
+              <span>
+                · prévu {formatDuration(session.targetDurationMin * 60)}
+                {session.targetDistanceKm ? ` · ${session.targetDistanceKm} km` : ''}
+                {session.targetElevationM ? ` · ${session.targetElevationM} m D+` : ''}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="text-[13px] text-muted mt-0.5 flex flex-wrap items-center gap-x-1.5 tabular-nums">
+            <span>{formatDuration(session.targetDurationMin * 60)}</span>
+            {session.targetDistanceKm ? <span>· {session.targetDistanceKm} km</span> : null}
+            {session.targetElevationM ? <span>· {session.targetElevationM} m D+</span> : null}
+            {status !== 'prévue' && <span className={statusStyle[status]}>· {status}</span>}
+            {session.originalDate && pending && <span className="text-warn">(du {labelShort(session.originalDate)})</span>}
+          </div>
+        )}
         {(reco || issue) && (
           <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
             {reco && (
@@ -127,9 +149,7 @@ export function ActivityCard({ activity }: { activity: Activity }) {
           </span>
         </div>
         <div className="text-[13px] text-muted mt-0.5 flex gap-1.5 tabular-nums">
-          <span className="text-ok">fait {formatDuration(activity.durationSec)}</span>
-          {activity.distanceM ? <span>· {(activity.distanceM / 1000).toFixed(1)} km</span> : null}
-          {activity.elevationM ? <span>· {activity.elevationM} m D+</span> : null}
+          <span className="text-ok font-semibold">{doneParts(activity).join(' · ')}</span>
         </div>
       </div>
     </button>

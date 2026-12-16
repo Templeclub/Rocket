@@ -29,8 +29,11 @@ export interface IcuActivity {
   distance?: number;
   total_elevation_gain?: number;
   average_heartrate?: number;
+  /** Puissance moyenne calculée par intervals.icu à partir du fichier (Rouvy, capteur). */
   icu_average_watts?: number;
   average_watts?: number;
+  /** Puissance marquée comme fausse dans intervals.icu. */
+  icu_ignore_power?: boolean;
   trainer?: boolean;
   icu_rpe?: number;
   perceived_exertion?: number;
@@ -152,7 +155,7 @@ const rpeOf = (a: IcuActivity) => {
 };
 
 export function toActivity(a: KeptActivity, c: Classification, id: string): Activity {
-  const watts = a.icu_average_watts ?? a.average_watts;
+  const watts = a.icu_ignore_power ? undefined : a.icu_average_watts || a.average_watts;
   return {
     id,
     source: 'intervals',

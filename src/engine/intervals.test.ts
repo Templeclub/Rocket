@@ -66,6 +66,13 @@ describe('intervals.icu : origine et dédoublonnage', () => {
     expect(a).toMatchObject({ source: 'intervals', origin: 'suunto', externalId: 'icu:99', date: '2026-12-12', sport: 'gravel', environment: 'indoor', durationSec: 3600, distanceM: 25432, rpe: 6, avgPower: 150 });
   });
 
+  it('reprend la puissance moyenne calculée par intervals.icu, sauf si elle est marquée à ignorer', () => {
+    const [k] = dedupe([rouvy('r', '2026-12-12T19:00:00', 60, { icu_average_watts: 162.4 })]).kept;
+    expect(toActivity(k, classifyIcu(k)!, 'x')).toMatchObject({ avgPower: 162, environment: 'indoor', origin: 'rouvy' });
+    const [z] = dedupe([rouvy('z', '2026-12-12T19:00:00', 60, { icu_average_watts: 900, icu_ignore_power: true })]).kept;
+    expect(toActivity(z, classifyIcu(z)!, 'x').avgPower).toBeUndefined();
+  });
+
   it('le serveur et l’appli lisent l’historique depuis la même date', () => {
     expect(ICU_HISTORY_FROM).toBe(HISTORY_FROM);
   });

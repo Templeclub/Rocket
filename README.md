@@ -87,6 +87,8 @@ Règles d’intégration, dans l’ordre :
 3. une activité Suunto seule est gardée et remplace aussi le réalisé saisi ;
 4. un réalisé saisi dans Ascèse sans activité correspondante est **conservé**.
 
+Sur les cartes, une séance faite affiche d’abord le **réalisé** (vert, gras : durée, distance, D+, puissance moyenne), puis le prévu en discret ; pour le foot et la course, seul le réalisé. La puissance moyenne est celle calculée par intervals.icu depuis le fichier Rouvy (`icu_average_watts`), sauf si elle y est marquée à ignorer.
+
 Rouvy n’a pas de source dédiée dans l’API d’intervals.icu : il est reconnu au nom de l’appli connectée (`oauth_client_name`), de l’appareil ou au titre qui commence par « Rouvy ». Strava ne transmet pas ses activités à l’API d’intervals.icu (résumé sans durée) : une activité Strava passe après toutes les autres et, sans détail, est ignorée avec la raison.
 
 Une saisie remplacée n’est pas effacée : elle est archivée (table `archive`), son effort perçu et ses notes passent sur l’activité, et « Désactiver et rétablir mes saisies » remet tout comme avant. Une activité supprimée chez intervals.icu est retirée (sa saisie archivée revient). La discipline se lit comme pour Strava (titre, puis type : `VirtualRide` → home-trainer). Historique lu depuis le 14 sept 2026 (8 semaines avant le plan). Quand intervals.icu est activé, l’import Strava direct est suspendu (pas de double compte) et ses activités sont remplacées comme les saisies.
