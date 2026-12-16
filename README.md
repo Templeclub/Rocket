@@ -16,12 +16,14 @@ Paramètres → Programme : volume de départ, pic, et **« Recalculer à partir
 
 ### La confirmation de chaque semaine
 Du **samedi au dimanche**, un bandeau « Confirme ta semaine du … » apparaît (et le **lundi/mardi** si la semaine en cours n’est pas confirmée). Le bilan affiche :
-- la semaine écoulée : heures faites / prévues, taux de réalisation, séances non faites ;
+- la semaine écoulée : heures d’endurance faites sur l’**objectif du programme**, taux de réalisation, séances non faites ;
 - le **rythme réel** (4 dernières semaines normales) et le **plafond** qui en découle ;
 - des **propositions chiffrées** (le chiffre qui la justifie en gros, le seuil à côté), chacune acceptable ou ignorable ;
 - la semaine prévue, puis **« Confirmer la semaine »**.
 
 Aucune proposition n’est appliquée sans ton accord, et chaque choix accepté s’annule depuis le bandeau.
+
+**Objectif d’endurance de la semaine** (« X h d’endurance faites sur Y ») : Y est l’objectif fixé par le programme pour la semaine. Ajouter, déplacer ou supprimer des séances ne le change pas ; il ne bouge que si le programme est recalculé (Paramètres → Programme, d’après le rythme réel des semaines passées).
 
 ### Gestes rapides
 
@@ -76,6 +78,19 @@ Mise en place (une fois) : créer une application sur `strava.com/settings/api` 
 
 Limites : pas de synchronisation quand l’appli est fermée (il faudrait stocker les jetons sur un serveur : phase 4) ; une activité supprimée sur Strava n’est pas retirée d’Ascèse.
 
+### intervals.icu (Suunto et Strava) — à privilégier
+Paramètres → Connexions → **intervals.icu**. intervals.icu reçoit les activités de la Suunto **et** de Strava ; Ascèse les y lit **chaque jour à 14 h et 23 h** (heure de Paris, fonction planifiée `netlify/functions/intervals-sync.mjs`, qui garde un relevé dans Netlify Blobs). Le téléphone récupère ce relevé à l’ouverture, au retour dans l’appli et toutes les 15 min tant qu’elle est ouverte ; « Récupérer maintenant » relit intervals.icu tout de suite.
+
+Règles d’intégration, dans l’ordre :
+1. une activité **Strava** qui recouvre (même jour, heures qui se chevauchent) une activité **Suunto** : seule la Strava est gardée ;
+2. une activité Strava seule est gardée et **remplace** le réalisé saisi dans Ascèse (même jour, même discipline) ;
+3. une activité Suunto seule est gardée et remplace aussi le réalisé saisi ;
+4. un réalisé saisi dans Ascèse sans activité correspondante est **conservé**.
+
+Une saisie remplacée n’est pas effacée : elle est archivée (table `archive`), son effort perçu et ses notes passent sur l’activité, et « Désactiver et rétablir mes saisies » remet tout comme avant. Une activité supprimée chez intervals.icu est retirée (sa saisie archivée revient). Si Strava envoie seulement un résumé sans durée (restriction de l’API Strava), il est complété par l’activité Suunto qui le recouvre, sinon ignoré avec la raison. La discipline se lit comme pour Strava (titre, puis type). Historique lu depuis le 14 sept 2026 (8 semaines avant le plan). Quand intervals.icu est activé, l’import Strava direct est suspendu (pas de double compte) et ses activités sont remplacées comme les saisies.
+
+Mise en place (une fois) : sur intervals.icu, *Settings → Developer Settings* : clé API et identifiant d’athlète (`i…`). Dans Netlify → *Environment variables* : `INTERVALS_API_KEY`, `INTERVALS_ATHLETE_ID`, et `ASCESE_BACKUP_KEY` (déjà là si la sauvegarde en ligne est active : sa phrase secrète protège aussi le relevé). Redéployer, puis « Activer et importer l’historique » : une sauvegarde en ligne est faite juste avant.
+
 ### Motivation
 Principe : récompenser la **régularité et les bonnes décisions**, jamais le volume en plus du plan. Toutes les valeurs dans `CONFIG.gamification`.
 - **Prêt pour le Desertus (… %)** : ce qui a réellement été fait, comparé à ce que l’épreuve demande. 5 composantes sur 100 : rythme réel sur les semaines terminées (25, objectif 8 h d’endurance par semaine), plus longue sortie (20, objectif 6 h), jours enchaînés avec 2 h de vélo ou plus (15, objectif 3), spécifique (15 : sortie chargée, sortie de nuit, sortie à 1 500 m de D+), régularité (25 : semaines tenues sur l’ensemble du programme). La composante où il reste le plus de points est mise en avant avec sa prochaine marche. Plan suivi à la lettre : environ 60 % à la fin (le pic de 5h30 ne couvre pas tout ce que demande le Desertus, et la jauge le dit).
@@ -98,7 +113,7 @@ Les données restent sur le téléphone d’une version à l’autre de l’appl
 À faire une fois : choisir une phrase secrète (12 caractères ou plus, à noter), l’ajouter dans Netlify → *Environment variables* sous `ASCESE_BACKUP_KEY`, redéployer, puis la saisir dans Paramètres → Sauvegarde. Sur un nouveau téléphone : installer l’appli, saisir la même phrase, la dernière sauvegarde est proposée.
 
 ### Paramètres
-Rangés par rubriques : **Entraînement** (Programme, Disponibilités, Objectif), **Profil** (Profil et zones, Séances types), **Connexions** (Strava), **Données et application** (Sauvegarde, Application). Chaque rubrique s’ouvre dans son panneau.
+Rangés par rubriques : **Entraînement** (Programme, Disponibilités, Objectif), **Profil** (Profil et zones, Séances types), **Connexions** (Strava, intervals.icu), **Données et application** (Sauvegarde, Application). Chaque rubrique s’ouvre dans son panneau.
 
 ### Vue Mois
 Deux affichages : **Séances** (un point par séance, plein si faite, rouge si non faite) et **Disciplines** (un rond par discipline et par jour, **ronds imbriqués** si plusieurs disciplines, la plus longue à l’extérieur, légende en dessous). La liste des semaines indique phase, type de semaine et confirmation.
@@ -157,12 +172,15 @@ src/engine/        TypeScript pur, testé, sans React ni Dexie
   milestone.ts     créneaux de la sortie de 6 h en mars (recommandé, possible, indisponible)
   gamification.ts  jauge de préparation, semaines tenues (joker), points plafonnés et niveaux
   strava.ts        classement des activités Strava (titre puis type), conversion, rapprochement jour + discipline
+  intervals.ts     intervals.icu : origine Strava / Suunto, dédoublonnage (règles 1 à 3), conversion
 netlify/functions/strava.mjs   relais Strava (échange du code, jetons, activités), sans stockage
 netlify/functions/backup.mjs   sauvegarde en ligne chiffrée (Netlify Blobs, 30 versions)
+netlify/functions/intervals.mjs       relais intervals.icu (relevé des activités dans Netlify Blobs)
+netlify/functions/intervals-sync.mjs  relecture planifiée à 14 h et 23 h (heure de Paris)
 netlify/tests/                 tests des fonctions (hors du dossier des fonctions, sinon Netlify les déploie)
   sun.ts           aube, lever, coucher, crépuscule (Bordeaux, sans API)
   status.ts, stats.ts, zones.ts, dates.ts, library.ts, backup.ts, activity.ts
-src/db/            Dexie : schéma v2 (semaines, recommandations), actions, programme
+src/db/            Dexie : schéma v5 (v5 : tables intervals et archive, ajoutées sans toucher aux données), actions, programme, intégration intervals.icu
 src/ui/            vues Semaine, Mois, Paramètres, fiche séance, bilan
 ```
 
@@ -186,6 +204,6 @@ src/ui/            vues Semaine, Mois, Paramètres, fiche séance, bilan
 ## Ce qui reste
 
 **Phase 1** : export des séances home-trainer vers **Rouvy** (`.zwo` / `.mrc`), jalons intermédiaires (sortie test 200 km…) pris en compte par le générateur.
-**Phase 2** : Strava fait (voir ci-dessus). Reste : import manuel FIT/GPX, suppression des activités retirées de Strava.
+**Phase 2** : Strava et intervals.icu faits (voir ci-dessus). Reste : import manuel FIT/GPX.
 **Phase 3** : bascule course/natation automatique selon Open-Meteo, alertes de logistique home-trainer plus fines, charge sRPE.
 **Phase 4** : notification push le dimanche (Netlify planifié + Web Push) ; le bilan reste calculé sur le téléphone. En attendant, le rappel est le bandeau dans l’appli.

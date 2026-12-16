@@ -2,7 +2,7 @@ import Dexie, { type EntityTable } from 'dexie';
 import { defaultGoals } from '../engine/activity';
 import { type BackupData } from '../engine/backup';
 import { builtinTemplates } from '../engine/library';
-import type { Activity, AppSettings, CloudBackupState, Goal, PlannedSession, Recommendation, SessionTemplate, StravaIntegration, WeekPlan } from '../engine/types';
+import type { Activity, AppSettings, ArchivedActivity, CloudBackupState, IntervalsIntegration, Goal, PlannedSession, Recommendation, SessionTemplate, StravaIntegration, WeekPlan } from '../engine/types';
 import { defaultSettings, withDefaults } from '../engine/zones';
 
 export class AsceseDB extends Dexie {
@@ -17,6 +17,10 @@ export class AsceseDB extends Dexie {
   integrations!: EntityTable<StravaIntegration, 'id'>;
   /** Sauvegarde en ligne : phrase secrète et état (jamais exportés). */
   cloud!: EntityTable<CloudBackupState, 'id'>;
+  /** Récupération intervals.icu : état (jamais exporté). */
+  intervals!: EntityTable<IntervalsIntegration, 'id'>;
+  /** Saisies manuelles remplacées par une activité récupérée (pour pouvoir les rétablir). */
+  archive!: EntityTable<ArchivedActivity, 'id'>;
 
   // Le nom de la base reste « desertusplan » : le changer effacerait les données déjà saisies.
   constructor(name = 'desertusplan') {
@@ -38,6 +42,8 @@ export class AsceseDB extends Dexie {
       integrations: 'id',
     });
     this.version(4).stores({ cloud: 'id' });
+    // v5 : uniquement des tables nouvelles, rien n'est modifié dans les données existantes.
+    this.version(5).stores({ intervals: 'id', archive: 'id, replacedBy' });
   }
 }
 

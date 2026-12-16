@@ -104,6 +104,9 @@ async function validToken(d: AsceseDB): Promise<StravaIntegration> {
  * - une séance prévue rapprochée passe à « faite » ; un « Fait » saisi à la main ce jour-là est remplacé.
  */
 export async function syncStrava(opts: { full?: boolean } = {}, d: AsceseDB = db): Promise<SyncReport> {
+  // intervals.icu reçoit déjà Strava : l'import direct est suspendu pour ne pas compter deux fois les mêmes sorties.
+  if ((await d.intervals.get('intervals'))?.enabled)
+    return { at: Date.now(), fetched: 0, imported: 0, updated: 0, linked: 0, ignored: [], error: 'Suspendu : les activités Strava arrivent par intervals.icu.' };
   const integ = await validToken(d);
   const from = opts.full || !integ.lastSyncAt ? Date.parse(`${FIRST_SYNC_FROM}T00:00:00Z`) / 1000 : integ.lastSyncAt / 1000 - 3 * 86400;
   const all: StravaActivity[] = [];

@@ -5,6 +5,7 @@ import { IconLeft, IconMonth, IconRight, IconSettings, IconWeek } from './compon
 import { ActionsSheet, CreateSheet } from './components/QuickSheets';
 import { ParisSheet, ReplanSheet } from './components/WeekEvaluation';
 import { ToastProvider } from './components/Toast';
+import { IntervalsAutoSync } from './IntervalsAutoSync';
 import { StravaAutoSync } from './StravaAutoSync';
 import { CloudAutoBackup } from './CloudAutoBackup';
 import { ThemeSync } from './ThemeSync';
@@ -106,6 +107,7 @@ export function App() {
     <NavCtx.Provider value={nav}>
       <ToastProvider>
         <StravaAutoSync />
+        <IntervalsAutoSync />
         <CloudAutoBackup />
         <ThemeSync />
         <GameWatcher />

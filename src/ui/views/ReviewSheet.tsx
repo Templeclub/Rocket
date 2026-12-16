@@ -1,10 +1,13 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
+import { db } from '../../db/db';
 import { applyActions, confirmWeek, generateProgram, loadReview, setWeekExcluded, type Decision } from '../../db/program';
 import { cap, labelDay, labelWeek } from '../../engine/dates';
 import { KIND_LABEL, PHASE_LABEL } from '../../engine/planner';
 import type { ReviewItem, WeekReview } from '../../engine/review';
 import { SPORT_META, sportKey } from '../../engine/sports';
 import { isPending } from '../../engine/status';
+import { enduranceTarget } from '../../engine/stats';
 import { formatDuration, formatHours } from '../../engine/zones';
 import { IconStar } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
@@ -36,6 +39,7 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
   const [review, setReview] = useState<WeekReview | null>(null);
   const [decided, setDecided] = useState<Record<string, number | null>>({});
   const [busy, setBusy] = useState(false);
+  const prevPlan = useLiveQuery(() => (review ? db.weeks.get(review.previousWeek) : undefined), [review?.previousWeek]);
 
   const reload = () => loadReview(weekStart, today).then(setReview);
   useEffect(() => {
@@ -46,7 +50,7 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
   if (!review) return null;
   const r = review;
   const pending = r.items.filter((i) => !(i.id in decided));
-  const prevAll = r.previous.all;
+  const prevEndurance = r.previous.endurance;
 
   const choose = async (item: ReviewItem, index: number | null) => {
     if (index !== null) {
@@ -91,8 +95,8 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
         <section className="rounded-xl bg-raised p-3">
           <h3 className="font-semibold">Semaine écoulée · {labelWeek(r.previousWeek)}</h3>
           <div className="mt-1 text-sm">
-            <span className="text-xl font-bold tabular-nums">{formatHours(prevAll.doneH)}</span>
-            <span className="text-muted"> faites sur {formatHours(prevAll.plannedH)} prévues</span>
+            <span className="text-xl font-bold tabular-nums">{formatHours(prevEndurance.doneH)}</span>
+            <span className="text-muted"> d’endurance faites sur {formatHours(enduranceTarget(prevPlan, r.previous))} prévues</span>
             {r.previous.completionRate !== null && <span className="text-muted"> · réalisation {Math.round(r.previous.completionRate * 100)} %</span>}
           </div>
           {r.previousMissed.length > 0 && (

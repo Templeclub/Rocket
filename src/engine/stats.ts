@@ -2,7 +2,7 @@
 
 import { addDays, diffDays } from './dates';
 import { isEndurance, sportKey, SPORT_KEYS } from './sports';
-import type { Activity, LocalDate, PlannedSession, SportKey } from './types';
+import type { Activity, LocalDate, PlannedSession, SportKey, WeekPlan } from './types';
 
 export interface SportHours {
   plannedH: number;
@@ -67,4 +67,12 @@ export function summarize(
 
 export function weekEnd(start: LocalDate): LocalDate {
   return addDays(start, 6);
+}
+
+/**
+ * Objectif d'endurance d'une semaine : la cible du programme (elle ne change qu'au recalcul du programme),
+ * et non la somme des séances posées cette semaine-là. Sans programme pour cette semaine : les séances prévues.
+ */
+export function enduranceTarget(plan: Pick<WeekPlan, 'targetHours'> | undefined, sum: WeekSummary): number {
+  return plan ? plan.targetHours : sum.endurance.plannedH;
 }

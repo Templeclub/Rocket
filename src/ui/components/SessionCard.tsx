@@ -1,4 +1,5 @@
 import { labelShort } from '../../engine/dates';
+import { ORIGIN_LABEL } from '../../engine/intervals';
 import { SPORT_META, sportKey } from '../../engine/sports';
 import { displayStatus, isPending } from '../../engine/status';
 import type { Activity, PlannedSession } from '../../engine/types';
@@ -6,6 +7,9 @@ import { formatDuration } from '../../engine/zones';
 import { useNav, useSessionActions } from '../hooks';
 import { IconAlert, IconCheck, IconMore, IconStar } from './Icons';
 import { SportGlyph } from './SportGlyph';
+
+/** Provenance d'un réalisé récupéré automatiquement. */
+const sourceLabel = (a: Activity) => (a.source === 'strava' ? ' · Strava' : a.source === 'intervals' ? ` · ${ORIGIN_LABEL[a.origin ?? 'other']}` : '');
 
 const statusStyle: Record<string, string> = {
   prévue: 'text-muted',
@@ -61,7 +65,7 @@ export function SessionCard({ session, activity, issue }: { session: PlannedSess
           {activity && (
             <span className="text-ok">
               · fait {formatDuration(activity.durationSec)}
-              {activity.source === 'strava' ? ' · Strava' : ''}
+              {sourceLabel(activity)}
             </span>
           )}
         </div>
@@ -117,7 +121,7 @@ export function ActivityCard({ activity }: { activity: Activity }) {
       <div className="flex-1 min-w-0 pl-2.5 py-2.5">
         <div className="flex items-center gap-1.5">
           <span className="font-medium truncate">{activity.title ?? meta.label}</span>
-          <span className="text-xs text-muted shrink-0">non prévue{activity.source === 'strava' ? ' · Strava' : ''}</span>
+          <span className="text-xs text-muted shrink-0">non prévue{sourceLabel(activity)}</span>
           <span className="text-ok">
             <IconCheck className="w-4 h-4" />
           </span>

@@ -12,8 +12,9 @@ import { formatDuration, formatHours, hrZones, powerZones } from '../../engine/z
 import { Field, inputCls, NumberInput, Segmented } from '../components/Form';
 import { applyTheme } from '../theme';
 import { CloudSection } from './CloudSection';
-import { IconCalendarSpark, IconFlag, IconPin, IconPlus, IconPulse, IconRight, IconSave, IconSettings, IconStack, IconStar, IconLink } from '../components/Icons';
+import { IconCalendarSpark, IconFlag, IconPin, IconPlus, IconPulse, IconRight, IconSave, IconSettings, IconStack, IconStar, IconLink, IconRefresh } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
+import { IntervalsSection } from './IntervalsSection';
 import { StravaSection } from './StravaSection';
 import { useToast } from '../components/Toast';
 import { useNav, useSettings } from '../hooks';
@@ -33,7 +34,7 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
   );
 }
 
-export type SettingsSection = 'program' | 'availability' | 'goal' | 'profile' | 'library' | 'strava' | 'data' | 'app';
+export type SettingsSection = 'program' | 'availability' | 'goal' | 'profile' | 'library' | 'strava' | 'intervals' | 'data' | 'app';
 
 const TITLES: Record<SettingsSection, string> = {
   program: 'Programme',
@@ -42,6 +43,7 @@ const TITLES: Record<SettingsSection, string> = {
   profile: 'Profil et zones',
   library: 'Séances types',
   strava: 'Strava',
+  intervals: 'intervals.icu (Suunto et Strava)',
   data: 'Sauvegarde',
   app: 'Application',
 };
@@ -76,6 +78,7 @@ export function SettingsView() {
   const goal = useLiveQuery(async () => (await db.goals.toArray()).find((g) => g.kind === 'main'), []);
   const templates = useLiveQuery(() => db.templates.count(), []) ?? 0;
   const strava = useLiveQuery(() => db.integrations.get('strava'), []);
+  const icu = useLiveQuery(() => db.intervals.get('intervals'), []);
   const cloud = useLiveQuery(() => db.cloud.get('cloud'), []);
   const p = settings.profile;
   const a = settings.availability;
@@ -97,6 +100,11 @@ export function SettingsView() {
           section="strava"
           icon={<IconLink />}
           detail={strava ? `Connecté${strava.athleteName ? ` · ${strava.athleteName}` : ''}${strava.lastSyncAt ? ` · synchro ${timeAgo(strava.lastSyncAt)}` : ''}` : 'Non connecté'}
+        />
+        <Row
+          section="intervals"
+          icon={<IconRefresh />}
+          detail={icu?.enabled ? `Activé · 14 h et 23 h${icu.lastSyncAt ? ` · synchro ${timeAgo(icu.lastSyncAt)}` : ''}` : 'Non activé'}
         />
       </Group>
       <Group title="Données et application">
@@ -153,6 +161,9 @@ export function SettingsSheet({ section }: { section: SettingsSection }) {
       break;
     case 'strava':
       body = <StravaSection />;
+      break;
+    case 'intervals':
+      body = <IntervalsSection />;
       break;
     case 'data':
       body = (

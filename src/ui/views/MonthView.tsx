@@ -4,7 +4,7 @@ import { db } from '../../db/db';
 import { addDays, addMonths, labelDay, labelWeek, monthGrid, weekDays } from '../../engine/dates';
 import { KIND_LABEL, PHASE_LABEL } from '../../engine/planner';
 import { SPORT_KEYS, SPORT_META, sportKey } from '../../engine/sports';
-import { summarize } from '../../engine/stats';
+import { enduranceTarget, summarize } from '../../engine/stats';
 import { isMissed } from '../../engine/status';
 import type { Activity, LocalDate, PlannedSession, SportKey } from '../../engine/types';
 import { formatDuration, formatHours } from '../../engine/zones';
@@ -197,7 +197,7 @@ export function MonthView({ monthStart }: { monthStart: LocalDate }) {
                 )}
               </span>
               <span className="tabular-nums text-muted shrink-0">
-                <span className="text-ink font-medium">{formatHours(s.all.doneH)}</span> / {formatHours(s.all.plannedH)}
+                <span className="text-ink font-medium">{formatHours(s.endurance.doneH)}</span> / {formatHours(enduranceTarget(p, s))}
                 {s.completionRate !== null && <span className="ml-2">· {Math.round(s.completionRate * 100)} %</span>}
               </span>
             </button>

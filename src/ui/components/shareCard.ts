@@ -3,7 +3,7 @@
 import { db } from '../../db/db';
 import { addDays, diffDays, labelWeek, todayLocal } from '../../engine/dates';
 import type { GameState } from '../../engine/gamification';
-import { summarize } from '../../engine/stats';
+import { enduranceTarget, summarize } from '../../engine/stats';
 import { formatHours } from '../../engine/zones';
 import { LOGO } from './Logo';
 
@@ -48,10 +48,11 @@ function drawLogo(x: CanvasRenderingContext2D, ox: number, oy: number, size: num
 
 export async function renderWeekCard(g: GameState, weekStart: string): Promise<Blob> {
   const end = addDays(weekStart, 7);
-  const [sessions, activities, goals] = await Promise.all([
+  const [sessions, activities, goals, plan] = await Promise.all([
     db.sessions.where('date').between(weekStart, end, true, false).toArray(),
     db.activities.where('date').between(weekStart, end, true, false).toArray(),
     db.goals.toArray(),
+    db.weeks.get(weekStart),
   ]);
   const sum = summarize(sessions, activities, weekStart);
   const goal = goals.find((x) => x.kind === 'main');
@@ -94,7 +95,7 @@ export async function renderWeekCard(g: GameState, weekStart: string): Promise<B
   x.font = display(230);
   x.fillText(formatHours(sum.endurance.doneH), 72, 460);
   x.font = text(46, 600);
-  x.fillText(`d’endurance sur ${formatHours(sum.endurance.plannedH)} prévues`, 80, 540);
+  x.fillText(`d’endurance sur ${formatHours(enduranceTarget(plan, sum))} prévues`, 80, 540);
   x.font = text(40, 500);
   x.globalAlpha = 0.9;
   x.fillText(`${done} séance${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${planned}`, 80, 600);

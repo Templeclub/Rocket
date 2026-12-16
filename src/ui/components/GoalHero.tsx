@@ -1,19 +1,21 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
 import { diffDays, labelShort } from '../../engine/dates';
-import { summarize } from '../../engine/stats';
-import type { LocalDate, PlannedSession, Activity } from '../../engine/types';
+import { enduranceTarget, summarize } from '../../engine/stats';
+import type { LocalDate, PlannedSession, Activity, WeekPlan } from '../../engine/types';
 import { formatHours } from '../../engine/zones';
 import { useToday } from '../hooks';
 
 /** Bandeau d'objectif : compte à rebours, objectif, et avancement d'endurance de la semaine. */
-export function GoalHero({ weekStart, sessions, activities }: { weekStart: LocalDate; sessions: PlannedSession[]; activities: Activity[] }) {
+export function GoalHero({ weekStart, sessions, activities, plan }: { weekStart: LocalDate; sessions: PlannedSession[]; activities: Activity[]; plan?: WeekPlan }) {
   const today = useToday();
   const goal = useLiveQuery(async () => (await db.goals.toArray()).find((g) => g.kind === 'main' && g.date >= today), [today]);
   if (!goal) return null;
   const days = diffDays(goal.date, today);
-  const e = summarize(sessions, activities, weekStart).endurance;
-  const pct = e.plannedH > 0 ? Math.min(1, e.doneH / e.plannedH) : 0;
+  const sum = summarize(sessions, activities, weekStart);
+  const e = sum.endurance;
+  const target = enduranceTarget(plan, sum);
+  const pct = target > 0 ? Math.min(1, e.doneH / target) : 0;
   return (
     <section className="relative overflow-hidden rounded-3xl bg-sport px-4 pt-3.5 pb-3 shadow-lg shadow-[var(--c-sport-2)]/20">
       {/* Motif de vitesse */}
@@ -38,7 +40,7 @@ export function GoalHero({ weekStart, sessions, activities }: { weekStart: Local
           <div className="h-full rounded-full bg-current" style={{ width: `${pct * 100}%` }} />
         </div>
         <span className="tabular-nums">
-          {formatHours(e.doneH)} / {formatHours(e.plannedH)} cette semaine
+          {formatHours(e.doneH)} / {formatHours(target)} cette semaine
         </span>
       </div>
     </section>

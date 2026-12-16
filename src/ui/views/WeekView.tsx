@@ -4,8 +4,8 @@ import { db } from '../../db/db';
 import { addDays, cap, labelDay, weekDays } from '../../engine/dates';
 import { parisDaysOf } from '../../engine/planner';
 import { SPORT_KEYS, SPORT_META } from '../../engine/sports';
-import { summarize, type SportHours } from '../../engine/stats';
-import type { Activity, LocalDate, PlannedSession, SportKey } from '../../engine/types';
+import { enduranceTarget, summarize, type SportHours } from '../../engine/stats';
+import type { Activity, LocalDate, PlannedSession, SportKey, WeekPlan } from '../../engine/types';
 import { formatHours } from '../../engine/zones';
 import { IconPlus } from '../components/Icons';
 import { GoalHero } from '../components/GoalHero';
@@ -37,7 +37,7 @@ function Bar({ h, label, color, k }: { h: SportHours; label: string; color: stri
   );
 }
 
-export function WeekSummaryPanel({ sessions, activities, weekStart }: { sessions: PlannedSession[]; activities: Activity[]; weekStart: LocalDate }) {
+export function WeekSummaryPanel({ sessions, activities, weekStart, plan }: { sessions: PlannedSession[]; activities: Activity[]; weekStart: LocalDate; plan?: WeekPlan }) {
   const sum = summarize(sessions, activities, weekStart);
   const rows = SPORT_KEYS.filter((k) => sum.bySport[k].plannedH > 0 || sum.bySport[k].doneH > 0);
   if (!rows.length) return null;
@@ -46,7 +46,7 @@ export function WeekSummaryPanel({ sessions, activities, weekStart }: { sessions
     <section className="rounded-2xl bg-surface card-shadow p-3.5 space-y-2" aria-label="Heures de la semaine">
       <div className="flex items-baseline gap-2">
         <span className="font-display text-2xl font-semibold tabular-nums">{formatHours(e.doneH)}</span>
-        <span className="text-sm text-muted">/ {formatHours(e.plannedH)} d’endurance faites</span>
+        <span className="text-sm text-muted">/ {formatHours(enduranceTarget(plan, sum))} d’endurance faites</span>
         {sum.completionRate !== null && <span className="ml-auto text-xs text-muted tabular-nums">{Math.round(sum.completionRate * 100)} % des séances</span>}
       </div>
       {rows.map((k) => (
@@ -64,6 +64,7 @@ export function WeekView({ weekStart, focusDate }: { weekStart: LocalDate; focus
   const sessions = useLiveQuery(() => db.sessions.where('date').between(weekStart, end, true, false).toArray(), [weekStart]) ?? [];
   const activities = useLiveQuery(() => db.activities.where('date').between(weekStart, end, true, false).toArray(), [weekStart]) ?? [];
   const weekCount = useLiveQuery(() => db.weeks.count(), []);
+  const plan = useLiveQuery(() => db.weeks.get(weekStart), [weekStart]);
   const evaluation = useWeekEvaluation(weekStart);
   const dayRefs = useRef<Record<string, HTMLElement | null>>({});
   const paris = new Set(parisDaysOf(weekStart, settings.availability));
@@ -82,7 +83,7 @@ export function WeekView({ weekStart, focusDate }: { weekStart: LocalDate; focus
 
   return (
     <div className="space-y-3">
-      <GoalHero weekStart={weekStart} sessions={sessions} activities={activities} />
+      <GoalHero weekStart={weekStart} sessions={sessions} activities={activities} plan={plan} />
       <ProgressStrip />
       {weekCount === 0 && <ProgramEmptyCard />}
       <ProgramUpgradeCard />
@@ -90,7 +91,7 @@ export function WeekView({ weekStart, focusDate }: { weekStart: LocalDate; focus
       <PhaseTimeline current={weekStart} onWeek={(w) => nav.goWeekOf(w)} compact />
       <WeekStrip weekStart={weekStart} sessions={sessions} onDay={scrollTo} />
       <WeekEvaluationCard weekStart={weekStart} sessions={sessions} evaluation={evaluation} />
-      <WeekSummaryPanel sessions={sessions} activities={activities} weekStart={weekStart} />
+      <WeekSummaryPanel sessions={sessions} activities={activities} weekStart={weekStart} plan={plan} />
 
       <div className="space-y-4 pt-1">
         {weekDays(weekStart).map((d) => {
