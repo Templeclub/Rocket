@@ -43,7 +43,7 @@ const TITLES: Record<SettingsSection, string> = {
   profile: 'Profil et zones',
   library: 'Séances types',
   strava: 'Strava',
-  intervals: 'intervals.icu (Suunto et Strava)',
+  intervals: 'intervals.icu (Suunto et Rouvy)',
   data: 'Sauvegarde',
   app: 'Application',
 };

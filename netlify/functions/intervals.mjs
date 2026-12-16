@@ -1,4 +1,4 @@
-// Relais intervals.icu (fonction Netlify) : lit mes activités (Suunto et Strava) et garde un relevé dans Netlify Blobs.
+// Relais intervals.icu (fonction Netlify) : lit mes activités (Suunto et Rouvy) et garde un relevé dans Netlify Blobs.
 // Le relevé est rafraîchi chaque jour à 14 h et 23 h (fonction planifiée intervals-sync.mjs) et à la demande.
 // Le téléphone le récupère et l'intègre au plan (src/db/intervals.ts).
 //
@@ -20,7 +20,7 @@ const KEY = 'snapshot';
 
 const FIELDS = [
   'id', 'start_date_local', 'start_date', 'type', 'name', 'moving_time', 'elapsed_time', 'distance', 'total_elevation_gain',
-  'average_heartrate', 'icu_average_watts', 'average_watts', 'trainer', 'icu_rpe', 'perceived_exertion', 'source', '_note',
+  'average_heartrate', 'icu_average_watts', 'average_watts', 'trainer', 'icu_rpe', 'perceived_exertion', 'source', 'oauth_client_name', 'device_name', '_note',
 ];
 
 const json = (data, status = 200) =>

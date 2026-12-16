@@ -26,19 +26,21 @@ const ride = (id: string, source: string, start: string, min: number, extra: Par
   elapsed_time: min * 60,
   ...extra,
 });
+const rouvy = (id: string, start: string, min: number, extra: Partial<IcuActivity> = {}) =>
+  ride(id, 'OAUTH_CLIENT', start, min, { oauth_client_name: 'ROUVY', type: 'VirtualRide', name: 'Col du Galibier', ...extra });
 
 describe('intégration intervals.icu sans perte des saisies', () => {
-  it('règles 1 et 2 : garde Strava, écarte le doublon Suunto, remplace le « Fait » saisi et en garde l’effort et les notes', async () => {
+  it('règles 1 et 2 : garde Rouvy, écarte le doublon Suunto, remplace le « Fait » saisi et en garde l’effort et les notes', async () => {
     const { session } = await createFromTemplate('builtin:out-long', '2026-12-12', d);
     const { activity: manual } = await markSessionDone(session.id, d);
     await d.activities.update(manual.id, { rpe: 7, notes: 'vent de face' });
 
-    const r = await importIntervalsSnapshot(snap([ride('s1', 'SUUNTO', '2026-12-12T09:00:00', 200), ride('st1', 'STRAVA', '2026-12-12T09:01:00', 195)]), d);
+    const r = await importIntervalsSnapshot(snap([ride('s1', 'SUUNTO', '2026-12-12T09:00:00', 200, { average_heartrate: 125 }), rouvy('st1', '2026-12-12T09:01:00', 195)]), d);
     expect(r).toMatchObject({ fetched: 2, duplicates: 1, imported: 1, replaced: 1 });
 
     const acts = await d.activities.where('date').equals('2026-12-12').toArray();
     expect(acts).toHaveLength(1);
-    expect(acts[0]).toMatchObject({ source: 'intervals', origin: 'strava', externalId: 'icu:st1', durationSec: 195 * 60, rpe: 7, notes: 'vent de face', plannedSessionId: session.id });
+    expect(acts[0]).toMatchObject({ source: 'intervals', origin: 'rouvy', environment: 'indoor', externalId: 'icu:st1', durationSec: 195 * 60, avgHr: 125, rpe: 7, notes: 'vent de face', plannedSessionId: session.id });
     expect((await d.sessions.get(session.id))?.status).toBe('done');
     expect(await d.archive.get(manual.id)).toMatchObject({ replacedBy: 'icu:st1', sessionWasDone: true });
   });
@@ -63,18 +65,18 @@ describe('intégration intervals.icu sans perte des saisies', () => {
 
   it('relancer la même intégration ne duplique rien', async () => {
     await createFromTemplate('builtin:out-long', '2026-12-12', d);
-    const s = snap([ride('st1', 'STRAVA', '2026-12-12T09:00:00', 120)]);
+    const s = snap([rouvy('st1', '2026-12-12T09:00:00', 120)]);
     await importIntervalsSnapshot(s, d);
     const r = await importIntervalsSnapshot(s, d);
     expect(r).toMatchObject({ imported: 0, updated: 1, removed: 0 });
     expect(await d.activities.count()).toBe(1);
   });
 
-  it('une activité Suunto puis son double Strava : la Suunto est retirée, la saisie remplacée passe à la Strava', async () => {
+  it('une activité Suunto puis son double Rouvy : la Suunto est retirée, la saisie remplacée passe à Rouvy', async () => {
     const { session } = await createFromTemplate('builtin:out-long', '2026-12-12', d);
     const { activity: manual } = await markSessionDone(session.id, d);
     await importIntervalsSnapshot(snap([ride('s1', 'SUUNTO', '2026-12-12T09:00:00', 200)]), d);
-    const r = await importIntervalsSnapshot(snap([ride('s1', 'SUUNTO', '2026-12-12T09:00:00', 200), ride('st1', 'STRAVA', '2026-12-12T09:01:00', 195)], 'later'), d);
+    const r = await importIntervalsSnapshot(snap([ride('s1', 'SUUNTO', '2026-12-12T09:00:00', 200), rouvy('st1', '2026-12-12T09:01:00', 195)], 'later'), d);
     expect(r).toMatchObject({ removed: 1, imported: 1 });
     const acts = await d.activities.where('date').equals('2026-12-12').toArray();
     expect(acts.map((a) => a.externalId)).toEqual(['icu:st1']);
@@ -86,7 +88,7 @@ describe('intégration intervals.icu sans perte des saisies', () => {
   it('une activité supprimée chez intervals.icu disparaît et la saisie remplacée revient', async () => {
     const { session } = await createFromTemplate('builtin:out-long', '2026-12-12', d);
     const { activity: manual } = await markSessionDone(session.id, d);
-    await importIntervalsSnapshot(snap([ride('st1', 'STRAVA', '2026-12-12T09:00:00', 120)]), d);
+    await importIntervalsSnapshot(snap([rouvy('st1', '2026-12-12T09:00:00', 120)]), d);
     await importIntervalsSnapshot(snap([], 'later'), d);
     expect(await d.activities.get(manual.id)).toMatchObject({ plannedSessionId: session.id });
     expect((await d.sessions.get(session.id))?.status).toBe('done');
@@ -96,7 +98,7 @@ describe('intégration intervals.icu sans perte des saisies', () => {
   it('un résumé Strava sans détail ni double est ignoré, avec la raison', async () => {
     const r = await importIntervalsSnapshot(snap([{ id: 'x', source: 'STRAVA', start_date_local: '2026-12-12T09:00:00' }]), d);
     expect(r.imported).toBe(0);
-    expect(r.ignored[0].reason).toMatch(/détail/);
+    expect(r.ignored[0].reason).toMatch(/Strava ne transmet pas/);
   });
 
   it('désactiver retire les activités récupérées et rétablit tout comme avant', async () => {
@@ -104,7 +106,7 @@ describe('intégration intervals.icu sans perte des saisies', () => {
     const { activity: manual } = await markSessionDone(session.id, d);
     const { session: run } = await createFromTemplate('builtin:run-footing', '2026-12-10', d);
     await d.intervals.put({ id: 'intervals', enabled: true, connectedAt: 1 });
-    await importIntervalsSnapshot(snap([ride('st1', 'STRAVA', '2026-12-12T09:00:00', 120), ride('s9', 'SUUNTO', '2026-12-10T18:30:00', 40, { type: 'Run', name: 'Footing' })]), d);
+    await importIntervalsSnapshot(snap([rouvy('st1', '2026-12-12T09:00:00', 120), ride('s9', 'SUUNTO', '2026-12-10T18:30:00', 40, { type: 'Run', name: 'Footing' })]), d);
     expect((await d.sessions.get(run.id))?.status).toBe('done');
 
     expect(await revertIntervals(d)).toEqual({ removed: 2, restored: 1 });
@@ -121,7 +123,7 @@ describe('intégration intervals.icu sans perte des saisies', () => {
       d,
     );
     await d.intervals.put({ id: 'intervals', enabled: true, connectedAt: 1 });
-    const r = await importIntervalsSnapshot(snap([ride('st77', 'STRAVA', '2026-12-12T09:00:00', 120)]), d);
+    const r = await importIntervalsSnapshot(snap([rouvy('r77', '2026-12-12T09:00:00', 120)]), d);
     expect(r.replaced).toBe(1);
     expect((await d.activities.toArray()).map((a) => a.source)).toEqual(['intervals']);
     expect((await syncStrava({}, d)).error).toMatch(/intervals\.icu/);

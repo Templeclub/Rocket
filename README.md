@@ -78,16 +78,18 @@ Mise en place (une fois) : créer une application sur `strava.com/settings/api` 
 
 Limites : pas de synchronisation quand l’appli est fermée (il faudrait stocker les jetons sur un serveur : phase 4) ; une activité supprimée sur Strava n’est pas retirée d’Ascèse.
 
-### intervals.icu (Suunto et Strava) — à privilégier
-Paramètres → Connexions → **intervals.icu**. intervals.icu reçoit les activités de la Suunto **et** de Strava ; Ascèse les y lit **chaque jour à 14 h et 23 h** (heure de Paris, fonction planifiée `netlify/functions/intervals-sync.mjs`, qui garde un relevé dans Netlify Blobs). Le téléphone récupère ce relevé à l’ouverture, au retour dans l’appli et toutes les 15 min tant qu’elle est ouverte ; « Récupérer maintenant » relit intervals.icu tout de suite.
+### intervals.icu (Suunto et Rouvy) — à privilégier
+Paramètres → Connexions → **intervals.icu**. intervals.icu reçoit les activités de la Suunto **et** de Rouvy ; Ascèse les y lit **chaque jour à 14 h et 23 h** (heure de Paris, fonction planifiée `netlify/functions/intervals-sync.mjs`, qui garde un relevé dans Netlify Blobs). Le téléphone récupère ce relevé à l’ouverture, au retour dans l’appli et toutes les 15 min tant qu’elle est ouverte ; « Récupérer maintenant » relit intervals.icu tout de suite.
 
 Règles d’intégration, dans l’ordre :
-1. une activité **Strava** qui recouvre (même jour, heures qui se chevauchent) une activité **Suunto** : seule la Strava est gardée ;
-2. une activité Strava seule est gardée et **remplace** le réalisé saisi dans Ascèse (même jour, même discipline) ;
+1. une activité **Rouvy** qui recouvre (même jour, heures qui se chevauchent) une activité **Suunto** : seule la Rouvy est gardée, complétée par les mesures de la montre qui lui manquent (fréquence cardiaque surtout) ;
+2. une activité Rouvy seule est gardée et **remplace** le réalisé saisi dans Ascèse (même jour, même discipline) ;
 3. une activité Suunto seule est gardée et remplace aussi le réalisé saisi ;
 4. un réalisé saisi dans Ascèse sans activité correspondante est **conservé**.
 
-Une saisie remplacée n’est pas effacée : elle est archivée (table `archive`), son effort perçu et ses notes passent sur l’activité, et « Désactiver et rétablir mes saisies » remet tout comme avant. Une activité supprimée chez intervals.icu est retirée (sa saisie archivée revient). Si Strava envoie seulement un résumé sans durée (restriction de l’API Strava), il est complété par l’activité Suunto qui le recouvre, sinon ignoré avec la raison. La discipline se lit comme pour Strava (titre, puis type). Historique lu depuis le 14 sept 2026 (8 semaines avant le plan). Quand intervals.icu est activé, l’import Strava direct est suspendu (pas de double compte) et ses activités sont remplacées comme les saisies.
+Rouvy n’a pas de source dédiée dans l’API d’intervals.icu : il est reconnu au nom de l’appli connectée (`oauth_client_name`), de l’appareil ou au titre qui commence par « Rouvy ». Strava ne transmet pas ses activités à l’API d’intervals.icu (résumé sans durée) : une activité Strava passe après toutes les autres et, sans détail, est ignorée avec la raison.
+
+Une saisie remplacée n’est pas effacée : elle est archivée (table `archive`), son effort perçu et ses notes passent sur l’activité, et « Désactiver et rétablir mes saisies » remet tout comme avant. Une activité supprimée chez intervals.icu est retirée (sa saisie archivée revient). La discipline se lit comme pour Strava (titre, puis type : `VirtualRide` → home-trainer). Historique lu depuis le 14 sept 2026 (8 semaines avant le plan). Quand intervals.icu est activé, l’import Strava direct est suspendu (pas de double compte) et ses activités sont remplacées comme les saisies.
 
 Mise en place (une fois) : sur intervals.icu, *Settings → Developer Settings* : clé API et identifiant d’athlète (`i…`). Dans Netlify → *Environment variables* : `INTERVALS_API_KEY`, `INTERVALS_ATHLETE_ID`, et `ASCESE_BACKUP_KEY` (déjà là si la sauvegarde en ligne est active : sa phrase secrète protège aussi le relevé). Redéployer, puis « Activer et importer l’historique » : une sauvegarde en ligne est faite juste avant.
 
@@ -172,7 +174,7 @@ src/engine/        TypeScript pur, testé, sans React ni Dexie
   milestone.ts     créneaux de la sortie de 6 h en mars (recommandé, possible, indisponible)
   gamification.ts  jauge de préparation, semaines tenues (joker), points plafonnés et niveaux
   strava.ts        classement des activités Strava (titre puis type), conversion, rapprochement jour + discipline
-  intervals.ts     intervals.icu : origine Strava / Suunto, dédoublonnage (règles 1 à 3), conversion
+  intervals.ts     intervals.icu : origine Rouvy / Suunto, dédoublonnage (règles 1 à 3), conversion
 netlify/functions/strava.mjs   relais Strava (échange du code, jetons, activités), sans stockage
 netlify/functions/backup.mjs   sauvegarde en ligne chiffrée (Netlify Blobs, 30 versions)
 netlify/functions/intervals.mjs       relais intervals.icu (relevé des activités dans Netlify Blobs)

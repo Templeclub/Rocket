@@ -1,12 +1,14 @@
-// intervals.icu → activités réalisées. Module pur : origine, dédoublonnage Strava / Suunto, conversion.
+// intervals.icu → activités réalisées. Module pur : origine, dédoublonnage Rouvy / Suunto, conversion.
 //
-// intervals.icu reçoit mes activités de Suunto et de Strava : la même sortie peut donc arriver deux fois.
-// Règles (dans l'ordre) :
-//  1. une activité Strava qui recouvre (date et heure) une activité Suunto : seule l'activité Strava est gardée ;
-//  2. une activité Strava seule est gardée ;
+// intervals.icu reçoit mes activités de la Suunto et de Rouvy : une séance de home-trainer peut donc arriver deux fois
+// (Rouvy pour la puissance, la montre pour le cœur). Règles (dans l'ordre) :
+//  1. une activité Rouvy qui recouvre (date et heure) une activité Suunto : seule l'activité Rouvy est gardée,
+//     complétée par les mesures de la montre qui lui manquent (fréquence cardiaque, dénivelé…) ;
+//  2. une activité Rouvy seule est gardée ;
 //  3. une activité Suunto seule est gardée ;
 //  (4. une saisie manuelle dans Ascèse sans activité correspondante reste : voir src/db/intervals.ts.)
-// Les autres sources (téléversement, autre montre) sont traitées comme Suunto.
+// Les autres sources (téléversement, autre appli) passent après la Suunto. Strava ne transmet pas ses activités à
+// l'API d'intervals.icu (résumé sans durée) : une activité Strava ne compte qu'en dernier recours, si elle est complète.
 
 import { CONFIG } from './config';
 import { addDays } from './dates';
@@ -32,8 +34,11 @@ export interface IcuActivity {
   trainer?: boolean;
   icu_rpe?: number;
   perceived_exertion?: number;
-  /** Origine : STRAVA, SUUNTO, GARMIN_CONNECT, UPLOAD… */
+  /** Origine : SUUNTO, OAUTH_CLIENT (appli connectée, dont Rouvy), STRAVA, UPLOAD… */
   source?: string;
+  /** Appli connectée qui a envoyé l'activité (« ROUVY »). */
+  oauth_client_name?: string;
+  device_name?: string;
   /** Présent quand intervals.icu ne peut pas transmettre le détail (activités venues de Strava). */
   _note?: string;
 }
@@ -45,18 +50,26 @@ export const ICU_RECENT_DAYS = 21;
 /** Marge quand une activité n'a pas de durée connue (minutes de part et d'autre du départ). */
 const POINT_MARGIN_MS = 10 * 60_000;
 
-export function originOf(a: Pick<IcuActivity, 'source'>): ActivityOrigin {
+/** Rouvy arrive comme appli connectée (OAUTH_CLIENT) : on le reconnaît à son nom, celui de l'appareil ou du titre. */
+const isRouvy = (a: Pick<IcuActivity, 'source' | 'oauth_client_name' | 'device_name' | 'name'>) =>
+  [a.source, a.oauth_client_name, a.device_name].some((x) => /rouvy/i.test(x ?? '')) || /^rouvy\b/i.test(a.name ?? '');
+
+export function originOf(a: Pick<IcuActivity, 'source' | 'oauth_client_name' | 'device_name' | 'name'>): ActivityOrigin {
+  if (isRouvy(a)) return 'rouvy';
   const s = (a.source ?? '').toUpperCase();
-  if (s.includes('STRAVA')) return 'strava';
   if (s.includes('SUUNTO')) return 'suunto';
+  if (s.includes('STRAVA')) return 'strava';
   return 'other';
 }
+
+/** Priorité en cas de recouvrement : Rouvy, puis Suunto, puis le reste, Strava en dernier. */
+const RANK: Record<ActivityOrigin, number> = { rouvy: 0, suunto: 1, other: 2, strava: 3 };
 
 export function durationOf(a: IcuActivity): number {
   return Math.round(a.moving_time || a.elapsed_time || 0);
 }
 
-/** Une activité dont on connaît la discipline et la durée (une activité Strava peut n'arriver qu'en résumé). */
+/** Une activité dont on connaît la discipline et la durée (une activité Strava n'arrive qu'en résumé). */
 export function hasDetails(a: IcuActivity): boolean {
   return durationOf(a) > 0 && Boolean(a.type || a.name);
 }
@@ -84,7 +97,7 @@ export function overlaps(a: IcuActivity, b: IcuActivity): boolean {
 
 export interface KeptActivity extends IcuActivity {
   origin: ActivityOrigin;
-  /** Activité dont on a repris la durée et la discipline (résumé Strava complété par la montre). */
+  /** Activité écartée dont on a repris les mesures manquantes (cœur de la montre sur une séance Rouvy). */
   filledFrom?: string;
 }
 
@@ -94,7 +107,9 @@ export interface Dedupe {
   dropped: { activity: IcuActivity; by: string }[];
 }
 
-/** Applique les règles 1 à 3 : groupes d'activités qui se recouvrent, Strava prioritaire. */
+const MEASURES = ['distance', 'total_elevation_gain', 'average_heartrate', 'icu_average_watts', 'average_watts', 'icu_rpe', 'perceived_exertion'] as const;
+
+/** Applique les règles 1 à 3 : groupes d'activités qui se recouvrent, Rouvy prioritaire, puis Suunto. */
 export function dedupe(list: IcuActivity[]): Dedupe {
   const items = list.filter((a) => spanOf(a)).sort((a, b) => spanOf(a)![0] - spanOf(b)![0]);
   const groups: IcuActivity[][] = [];
@@ -105,32 +120,20 @@ export function dedupe(list: IcuActivity[]): Dedupe {
   }
   const out: Dedupe = { kept: [], dropped: [] };
   for (const g of groups) {
-    const strava = g.filter((a) => originOf(a) === 'strava');
-    const candidates = (strava.length ? strava : g).sort((a, b) => Number(hasDetails(b)) - Number(hasDetails(a)) || durationOf(b) - durationOf(a));
+    // Une activité complète passe avant un résumé ; puis Rouvy, Suunto, le reste, Strava ; puis la plus longue.
+    const candidates = [...g].sort(
+      (a, b) => Number(hasDetails(b)) - Number(hasDetails(a)) || RANK[originOf(a)] - RANK[originOf(b)] || durationOf(b) - durationOf(a),
+    );
     const kept: IcuActivity[] = [];
     for (const c of candidates) if (!kept.some((k) => overlaps(k, c))) kept.push(c);
     for (const k of kept) {
       const m: KeptActivity = { ...k, origin: originOf(k) };
-      if (!hasDetails(k)) {
-        // Résumé Strava sans détail : on reprend discipline, durée et mesures de l'activité de la montre qui la recouvre.
-        const twin = g.filter((x) => x !== k && hasDetails(x) && overlaps(x, k)).sort((a, b) => durationOf(b) - durationOf(a))[0];
-        if (twin) {
-          Object.assign(m, {
-            type: k.type ?? twin.type,
-            name: k.name ?? twin.name,
-            moving_time: twin.moving_time,
-            elapsed_time: twin.elapsed_time,
-            distance: k.distance ?? twin.distance,
-            total_elevation_gain: k.total_elevation_gain ?? twin.total_elevation_gain,
-            average_heartrate: k.average_heartrate ?? twin.average_heartrate,
-            icu_average_watts: k.icu_average_watts ?? twin.icu_average_watts,
-            average_watts: k.average_watts ?? twin.average_watts,
-            trainer: k.trainer ?? twin.trainer,
-            icu_rpe: k.icu_rpe ?? twin.icu_rpe,
-            perceived_exertion: k.perceived_exertion ?? twin.perceived_exertion,
-            filledFrom: String(twin.id),
-          });
-        }
+      // Mesures manquantes reprises de l'activité écartée qui la recouvre (ex. fréquence cardiaque de la Suunto).
+      const twin = g.filter((x) => !kept.includes(x) && hasDetails(x) && overlaps(x, k)).sort((a, b) => durationOf(b) - durationOf(a))[0];
+      if (twin) {
+        const missing = MEASURES.filter((f) => !k[f] && twin[f]);
+        for (const f of missing) Object.assign(m, { [f]: twin[f] });
+        if (missing.length) m.filledFrom = String(twin.id);
       }
       out.kept.push(m);
     }
@@ -169,5 +172,5 @@ export function toActivity(a: KeptActivity, c: Classification, id: string): Acti
   };
 }
 
-export const ORIGIN_LABEL: Record<ActivityOrigin, string> = { strava: 'Strava', suunto: 'Suunto', other: 'intervals.icu' };
+export const ORIGIN_LABEL: Record<ActivityOrigin, string> = { rouvy: 'Rouvy', suunto: 'Suunto', strava: 'Strava', other: 'intervals.icu' };
 

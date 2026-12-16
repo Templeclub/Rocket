@@ -1,8 +1,8 @@
-// Activités récupérées via intervals.icu (Suunto et Strava) et intégrées au plan.
+// Activités récupérées via intervals.icu (Suunto et Rouvy) et intégrées au plan.
 //
 // Le serveur (fonction Netlify) lit intervals.icu chaque jour à 14 h et 23 h et garde un relevé.
 // Le téléphone récupère ce relevé à l'ouverture et quand on revient dans l'appli, puis l'intègre ici :
-//  - doublons Strava / Suunto : seule l'activité Strava est gardée (règle 1) ;
+//  - doublons Rouvy / Suunto : seule l'activité Rouvy est gardée, avec le cœur de la montre si besoin (règle 1) ;
 //  - une activité gardée remplace la saisie manuelle d'Ascèse du même jour et de la même discipline (règles 2 et 3) ;
 //    la saisie remplacée est archivée (rétablissable), son effort perçu et ses notes sont repris ;
 //  - une saisie manuelle sans activité correspondante reste telle quelle (règle 4) ;
@@ -136,7 +136,7 @@ export async function importIntervalsSnapshot(snap: IcuSnapshot, d: AsceseDB = d
     const date = icuLocalDate(k)!;
     const c = classifyIcu(k);
     if (!hasDetails(k)) {
-      report.ignored.push({ title: k.name ?? 'Activité Strava', type: k.type ?? '?', date, reason: 'détail non transmis par intervals.icu' });
+      report.ignored.push({ title: k.name ?? (k.origin === 'strava' ? 'Activité Strava' : 'Sans titre'), type: k.type ?? '?', date, reason: k.origin === 'strava' ? 'Strava ne transmet pas le détail à intervals.icu' : 'durée inconnue' });
       continue;
     }
     if (!c) {
@@ -158,7 +158,7 @@ export async function importIntervalsSnapshot(snap: IcuSnapshot, d: AsceseDB = d
       if (s?.status === 'done' && others === 0) await d.sessions.put(undoDone(s));
     };
 
-    // 1. Activités disparues (supprimées chez intervals.icu ou écartées comme doublon d'une activité Strava).
+    // 1. Activités disparues (supprimées chez intervals.icu ou écartées comme doublon d'une activité Rouvy).
     for (const e of existing) {
       if (wanted.has(e.externalId!)) continue;
       await d.activities.delete(e.id);

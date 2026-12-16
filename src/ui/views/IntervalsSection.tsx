@@ -16,11 +16,12 @@ function Rules() {
       <h3 className="font-semibold">Comment les activités sont prises en compte</h3>
       <ol className="list-decimal pl-5 space-y-1 text-[13px] text-muted">
         <li>
-          Une activité <b>Strava</b> qui recouvre (même jour, heures qui se chevauchent) une activité <b>Suunto</b> : seule l’activité Strava est gardée.
+          Une activité <b>Rouvy</b> qui recouvre (même jour, heures qui se chevauchent) une activité <b>Suunto</b> : seule l’activité Rouvy est gardée, avec le cœur
+          de la montre s’il lui manque.
         </li>
-        <li>Une activité Strava seule est gardée et remplace le réalisé saisi dans Ascèse ce jour-là pour la même discipline.</li>
+        <li>Une activité Rouvy seule est gardée et remplace le réalisé saisi dans Ascèse ce jour-là pour la même discipline.</li>
         <li>Une activité Suunto seule est gardée et remplace aussi le réalisé saisi dans Ascèse.</li>
-        <li>Un réalisé saisi dans Ascèse sans activité Strava ni Suunto correspondante est conservé.</li>
+        <li>Un réalisé saisi dans Ascèse sans activité Rouvy ni Suunto correspondante est conservé.</li>
       </ol>
       <p className="text-[13px] text-muted">
         Les saisies remplacées ne sont pas perdues : leur effort perçu et leurs notes passent sur l’activité, et elles peuvent être rétablies en bas de cette page. La
@@ -155,7 +156,7 @@ export function IntervalsSection() {
     <div className="space-y-3">
       <section className="rounded-2xl bg-raised/60 p-3 space-y-2 text-sm">
         <p>
-          intervals.icu reçoit déjà tes activités de la <b>Suunto</b> et de <b>Strava</b>. Ascèse les y récupère chaque jour à <b>14 h</b> et <b>23 h</b> : elles cochent les
+          intervals.icu reçoit déjà tes activités de la <b>Suunto</b> et de <b>Rouvy</b>. Ascèse les y récupère chaque jour à <b>14 h</b> et <b>23 h</b> : elles cochent les
           séances faites et comptent dans le réalisé et le rythme réel.
         </p>
         <ol className="list-decimal pl-5 space-y-1.5 text-[13px]">

@@ -80,7 +80,7 @@ export interface PlannedSession extends SessionContent {
 
 export type ActivitySource = 'manual' | 'fit' | 'gpx' | 'strava' | 'intervals';
 /** Appareil ou service d'où vient une activité récupérée via intervals.icu. */
-export type ActivityOrigin = 'strava' | 'suunto' | 'other';
+export type ActivityOrigin = 'rouvy' | 'suunto' | 'strava' | 'other';
 
 export interface Activity {
   id: string;
@@ -102,7 +102,7 @@ export interface Activity {
   notes?: string;
   /** Titre de l'activité (Strava, intervals.icu). */
   title?: string;
-  /** Activité intervals.icu : venue de Strava, de la Suunto ou d'ailleurs. */
+  /** Activité intervals.icu : venue de Rouvy, de la Suunto ou d'ailleurs. */
   origin?: ActivityOrigin;
 }
 
@@ -134,7 +134,7 @@ export interface IntervalsReport {
   /** Date du relevé côté serveur (dernière lecture d'intervals.icu). */
   fetchedAt?: string;
   fetched: number;
-  /** Doublons Strava / Suunto écartés. */
+  /** Doublons Rouvy / Suunto écartés. */
   duplicates: number;
   imported: number;
   updated: number;
