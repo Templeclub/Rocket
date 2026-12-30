@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { CountHours } from './CountHours';
 import { db } from '../../db/db';
 import { diffDays, labelShort } from '../../engine/dates';
 import { enduranceTarget, summarize } from '../../engine/stats';
@@ -37,10 +38,10 @@ export function GoalHero({ weekStart, sessions, activities, plan }: { weekStart:
       </div>
       <div className="relative mt-3 flex items-center gap-2 text-xs font-semibold">
         <div className="flex-1 h-2 rounded-full bg-black/20 overflow-hidden">
-          <div className="h-full rounded-full bg-current" style={{ width: `${pct * 100}%` }} />
+          <div className="h-full rounded-full bg-current bar-fill" style={{ width: `${pct * 100}%` }} />
         </div>
         <span className="tabular-nums">
-          {formatHours(e.doneH)} / {formatHours(target)} cette semaine
+          <CountHours hours={e.doneH} /> / {formatHours(target)} cette semaine
         </span>
       </div>
     </section>

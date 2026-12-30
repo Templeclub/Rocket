@@ -1,4 +1,6 @@
 import { labelShort } from '../../engine/dates';
+import type { CSSProperties } from 'react';
+import { justChanged, vtName } from '../motion';
 import { needsDebrief } from '../../engine/debrief';
 import { ORIGIN_LABEL } from '../../engine/intervals';
 import { SPORT_META, sportKey } from '../../engine/sports';
@@ -62,11 +64,14 @@ export function SessionCard({ session, activity, issue }: { session: PlannedSess
   const cancelled = session.status === 'cancelled';
   const done = session.status === 'done';
   const reco = pending && !session.confirmed;
+  // Cochée à l'instant : la coche se dessine et la carte rebondit.
+  const fresh = done && justChanged(session.updatedAt);
 
   return (
     <div
       onClick={() => nav.open({ kind: 'session', id: session.id })}
-      className={`relative rounded-2xl border flex items-stretch overflow-hidden ${
+      style={{ '--vt': vtName('card', session.id).viewTransitionName } as CSSProperties}
+      className={`vt-card press relative rounded-2xl border flex items-stretch overflow-hidden ${fresh ? 'done-pop' : ''} ${
         reco ? 'card-reco border-muted/40' : 'bg-surface border-transparent card-shadow'
       } ${cancelled ? 'opacity-50' : ''} ${issue ? 'ring-1 ring-warn/60' : ''}`}
     >
@@ -83,7 +88,7 @@ export function SessionCard({ session, activity, issue }: { session: PlannedSess
           )}
           {done && (
             <span className="text-ok shrink-0" title="Faite">
-              <IconCheck className="w-4 h-4" />
+              <IconCheck className={`w-4 h-4 ${fresh ? 'check-draw' : ''}`} />
             </span>
           )}
         </div>
@@ -154,7 +159,8 @@ export function ActivityCard({ activity }: { activity: Activity }) {
   return (
     <button
       onClick={() => nav.open({ kind: 'activity', id: activity.id })}
-      className="w-full text-left rounded-2xl bg-surface card-shadow overflow-hidden flex"
+      style={{ '--vt': vtName('act', activity.id).viewTransitionName } as CSSProperties}
+      className="vt-card press w-full text-left rounded-2xl bg-surface card-shadow overflow-hidden flex"
     >
       <div className="pl-2.5 py-2.5 shrink-0">
         <SportGlyph k={sportKey(activity.sport, activity.environment)} size={40} />

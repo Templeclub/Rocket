@@ -1,4 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import type { CSSProperties } from 'react';
+import { useEntrance } from '../motion';
+import { CountHours } from '../components/CountHours';
 import { useEffect, useRef } from 'react';
 import { db } from '../../db/db';
 import { addDays, cap, labelDay, weekDays } from '../../engine/dates';
@@ -32,8 +35,8 @@ function Bar({ row }: { row: SummaryRow }) {
           {row.key === 'bike' ? 'Vélo' : SPORT_META[k].short}
         </span>
         <div className="flex-1 h-1.5 rounded-full bg-raised overflow-hidden relative">
-          <div className="absolute inset-y-0 left-0 rounded-full opacity-30" style={{ width: `${(row.plannedH / max) * 100}%`, background: color }} />
-          <div className="absolute inset-y-0 left-0 flex rounded-full overflow-hidden" style={{ width: `${(row.doneH / max) * 100}%` }}>
+          <div className="absolute inset-y-0 left-0 rounded-full opacity-30 bar-fill" style={{ width: `${(row.plannedH / max) * 100}%`, background: color }} />
+          <div className="absolute inset-y-0 left-0 flex rounded-full overflow-hidden bar-fill" style={{ width: `${(row.doneH / max) * 100}%`, animationDelay: '140ms' }}>
             {segments.map((p) => (
               <div key={p.k} style={{ flexGrow: p.doneH, background: SPORT_META[p.k].color }} />
             ))}
@@ -66,7 +69,7 @@ export function WeekSummaryPanel({ sessions, activities, weekStart, plan }: { se
   return (
     <section className="rounded-2xl bg-surface card-shadow p-3.5 space-y-2" aria-label="Heures de la semaine">
       <div className="flex items-baseline gap-2">
-        <span className="font-display text-2xl font-semibold tabular-nums">{formatHours(e.doneH)}</span>
+        <CountHours className="font-display text-2xl font-semibold tabular-nums" hours={e.doneH} />
         <span className="text-sm text-muted">/ {formatHours(enduranceTarget(plan, sum))} d’endurance faites</span>
         {sum.completionRate !== null && <span className="ml-auto text-xs text-muted tabular-nums">{Math.round(sum.completionRate * 100)} % des séances</span>}
       </div>
@@ -89,6 +92,7 @@ export function WeekView({ weekStart, focusDate }: { weekStart: LocalDate; focus
   const evaluation = useWeekEvaluation(weekStart);
   const dayRefs = useRef<Record<string, HTMLElement | null>>({});
   const paris = new Set(parisDaysOf(weekStart, settings.availability));
+  const entrance = useEntrance();
 
   const scrollTo = (d: LocalDate) => dayRefs.current[d]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   useEffect(() => {
@@ -115,7 +119,7 @@ export function WeekView({ weekStart, focusDate }: { weekStart: LocalDate; focus
       <WeekSummaryPanel sessions={sessions} activities={activities} weekStart={weekStart} plan={plan} />
 
       <div className="space-y-4 pt-1">
-        {weekDays(weekStart).map((d) => {
+        {weekDays(weekStart).map((d, i) => {
           const daySessions = sessions
             .filter((s) => s.date === d)
             .sort((a, b) => order[a.status] - order[b.status] || (a.priority === 'key' ? -1 : 1));
@@ -123,7 +127,7 @@ export function WeekView({ weekStart, focusDate }: { weekStart: LocalDate; focus
           const isToday = d === today;
           const empty = daySessions.length === 0 && free.length === 0;
           return (
-            <section key={d} ref={(el) => void (dayRefs.current[d] = el)} className="scroll-mt-16">
+            <section key={d} ref={(el) => void (dayRefs.current[d] = el)} className={`scroll-mt-16 ${entrance ? 'anim-rise' : ''}`} style={{ '--i': i } as CSSProperties}>
               <div className="flex items-center gap-2 mb-1.5 pl-1">
                 <h2 className={`font-display font-semibold ${isToday ? 'text-accent' : d < today ? 'text-muted' : ''}`}>{cap(labelDay(d))}</h2>
                 {isToday && <span className="text-[11px] font-medium text-accent">aujourd’hui</span>}

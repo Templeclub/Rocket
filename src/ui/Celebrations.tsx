@@ -4,6 +4,7 @@ import { db } from '../db/db';
 import { withDefaults } from '../engine/zones';
 import { Flame, LevelBadge } from './components/GameWidgets';
 import { celebrate, setFeedbackEnabled, type Celebration } from './feedback';
+import { setMotionEnabled } from './motion';
 import { useSettings } from './hooks';
 import { useGame } from './useGame';
 
@@ -55,7 +56,10 @@ export function CelebrationLayer() {
 export function GameWatcher() {
   const g = useGame();
   const settings = useSettings();
-  useEffect(() => setFeedbackEnabled(settings.feedback !== false), [settings.feedback]);
+  useEffect(() => {
+    setFeedbackEnabled(settings.feedback !== false);
+    setMotionEnabled(settings.feedback !== false);
+  }, [settings.feedback]);
   useEffect(() => {
     if (!g) return;
     (async () => {

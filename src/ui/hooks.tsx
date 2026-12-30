@@ -4,6 +4,7 @@ import { db } from '../db/db';
 import * as A from '../db/actions';
 import { xpOf } from '../engine/gamification';
 import { celebrate } from './feedback';
+import { transitionAsync } from './motion';
 import { setConfirmed, switchVariant } from '../db/program';
 import { labelDay, todayLocal } from '../engine/dates';
 import type { AppSettings, LocalDate } from '../engine/types';
@@ -70,13 +71,14 @@ export function useSessionActions() {
       toast((e as Error).message);
     }
   };
-  const undoAction = (undo: A.Undo) => ({ label: 'Annuler', run: () => guard(undo) });
+  // Annuler un report ou un échange ramène aussi la carte en glissant.
+  const undoAction = (undo: A.Undo) => ({ label: 'Annuler', run: () => guard(() => transitionAsync('move', undo)) });
 
   return {
     today,
     done: (id: string) =>
       guard(async () => {
-        const { activity, undo } = await A.markSessionDone(id);
+        const { activity, undo } = await transitionAsync('move', () => A.markSessionDone(id));
         celebrate({ kind: 'done' });
         const s = await db.sessions.get(id);
         const pts = s ? xpOf(s.targetDurationMin, s.sport, s.rpe) : 0;
@@ -87,12 +89,12 @@ export function useSessionActions() {
       }),
     postpone: (id: string, date: LocalDate) =>
       guard(async () => {
-        const undo = await A.postponeSession(id, date, today);
+        const undo = await transitionAsync('move', () => A.postponeSession(id, date, today));
         toast(`Reportée au ${labelDay(date)}`, undoAction(undo));
       }),
     swap: (a: string, b: string) =>
       guard(async () => {
-        const undo = await A.swapSessions(a, b, today);
+        const undo = await transitionAsync('move', () => A.swapSessions(a, b, today));
         toast('Séances échangées', undoAction(undo));
       }),
     cancel: (id: string) =>

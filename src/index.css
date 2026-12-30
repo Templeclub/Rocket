@@ -167,11 +167,6 @@ textarea {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-@keyframes sheet-in {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
-}
-.animate-sheet { animation: sheet-in 180ms ease-out; }
 
 h1, h2, h3, .font-display {
   font-family: var(--font-display);
@@ -248,4 +243,70 @@ h1, h2, h3, .font-display {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+/* ---------- Mouvement (lot 4) : 150–250 ms, coupé par le réglage et par « réduire les animations ». ---------- */
+
+/* Transitions d'écran (View Transitions). Les noms ne sont posés que pendant une transition. */
+html[data-vt] .vt-header { view-transition-name: header; }
+html[data-vt] .vt-nav { view-transition-name: nav; }
+html[data-vt='tab'] main,
+html[data-vt='next'] main,
+html[data-vt='prev'] main { view-transition-name: page; }
+html[data-vt='move'] .vt-card { view-transition-name: var(--vt); }
+
+::view-transition-group(*) { animation-duration: 240ms; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 180ms; }
+html[data-vt='next']::view-transition-old(page) { animation: vt-out-left 220ms cubic-bezier(0.4, 0, 1, 1) both; }
+html[data-vt='next']::view-transition-new(page) { animation: vt-in-right 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+html[data-vt='prev']::view-transition-old(page) { animation: vt-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both; }
+html[data-vt='prev']::view-transition-new(page) { animation: vt-in-left 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+html[data-vt='tab']::view-transition-old(page) { animation: vt-fade-out 140ms ease-in both; }
+html[data-vt='tab']::view-transition-new(page) { animation: vt-rise-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes vt-out-left { to { transform: translateX(-18%); opacity: 0; } }
+@keyframes vt-in-right { from { transform: translateX(18%); opacity: 0; } }
+@keyframes vt-out-right { to { transform: translateX(18%); opacity: 0; } }
+@keyframes vt-in-left { from { transform: translateX(-18%); opacity: 0; } }
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-rise-in { from { transform: translateY(10px); opacity: 0; } }
+
+/* Groupes de jours : apparition décalée à l'ouverture de l'écran. */
+.anim-rise { animation: rise-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
+@keyframes rise-in { from { transform: translateY(8px); opacity: 0; } }
+
+/* Carte pressée. */
+.press { transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.press:active { transform: scale(0.98); }
+
+/* La coche se dessine quand une séance vient d'être faite. */
+.check-draw path { stroke-dasharray: 22; stroke-dashoffset: 22; animation: check-draw 260ms 80ms cubic-bezier(0.3, 0.7, 0.3, 1) forwards; }
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+.done-pop { animation: done-pop 280ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes done-pop { 40% { transform: scale(1.12); } }
+
+/* Barres qui se remplissent. */
+.bar-fill { transform-origin: left center; transition: width 420ms cubic-bezier(0.2, 0.8, 0.2, 1); animation: bar-grow 520ms 60ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes bar-grow { from { transform: scaleX(0); } }
+
+/* Panneaux : arrivée avec un léger rebond, fond qui s'assombrit, glisser vers le bas pour fermer. */
+.animate-sheet { animation: sheet-spring 300ms cubic-bezier(0.22, 1.25, 0.36, 1); }
+@keyframes sheet-spring { from { transform: translateY(100%); } }
+.sheet-backdrop { animation: fade-in 200ms ease-out both; }
+@keyframes fade-in { from { opacity: 0; } }
+.sheet-dragging { transition: none !important; }
+.sheet-settle { transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+.motion-off .anim-rise,
+.motion-off .check-draw path,
+.motion-off .done-pop,
+.motion-off .bar-fill,
+.motion-off .animate-sheet,
+.motion-off .sheet-backdrop { animation: none !important; stroke-dashoffset: 0; }
+.motion-off .press:active { transform: none; }
+.motion-off .bar-fill { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise, .check-draw path, .done-pop, .bar-fill, .animate-sheet, .sheet-backdrop { animation: none !important; stroke-dashoffset: 0; }
+  .press:active { transform: none; }
+  .bar-fill { transition: none; }
 }

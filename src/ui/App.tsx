@@ -16,6 +16,8 @@ import { LongRideSheet } from './components/LongRide';
 import { NavCtx, type Nav, type Overlay } from './hooks';
 import { db } from '../db/db';
 import { bilanWeek } from '../engine/review';
+import { CONFIG } from '../engine/config';
+import { transition } from './motion';
 import { debriefAfterSync } from '../db/intervals';
 import { MonthView } from './views/MonthView';
 import { WeekView } from './views/WeekView';
@@ -119,10 +121,26 @@ export function App() {
   }, []);
   const nav: Nav = useMemo(() => ({ open, replace, close, goWeekOf }), [open, replace, close, goWeekOf]);
 
-  const shift = (n: number) => {
-    setFocusDate(undefined);
-    if (view === 'week') setWeekStart((w) => addDays(w, 7 * n));
-    else setMonthStart((m) => addMonths(m, n));
+  const shift = (n: number) =>
+    transition(n > 0 ? 'next' : 'prev', () => {
+      setFocusDate(undefined);
+      if (view === 'week') setWeekStart((w) => addDays(w, 7 * n));
+      else setMonthStart((m) => addMonths(m, n));
+    });
+
+  // Glisser à gauche ou à droite sur la semaine ou le mois : période suivante ou précédente.
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => {
+    const el = e.target as HTMLElement;
+    swipe.current = view === 'settings' || e.touches.length > 1 || el.closest('[data-noswipe], input, select, textarea') ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s) return;
+    const dx = e.changedTouches[0].clientX - s.x;
+    const dy = e.changedTouches[0].clientY - s.y;
+    if (Math.abs(dx) > CONFIG.ui.swipeMinPx && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - s.t < 700) shift(dx < 0 ? 1 : -1);
   };
   const toToday = () => {
     const t = todayLocal();
@@ -143,20 +161,20 @@ export function App() {
         <GameWatcher />
         <CelebrationLayer />
         <div className="min-h-dvh max-w-xl mx-auto flex flex-col">
-          <header className="sticky top-0 z-20 bg-bg/90 backdrop-blur-md px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-2 flex items-end gap-2">
+          <header className="vt-header sticky top-0 z-20 bg-bg/90 backdrop-blur-md px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-2 flex items-end gap-2">
             <h1 className="font-display text-2xl font-semibold tracking-tight">{cap(title)}</h1>
             <span className="ml-auto mb-1 flex items-center gap-1.5 text-ink">
               <LogoMark size={22} />
               <span className="font-display text-sm font-extrabold italic tracking-[0.18em] text-sport uppercase">Ascèse</span>
             </span>
           </header>
-          <main className="flex-1 px-3 pb-44">
+          <main className="flex-1 px-3 pb-44" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
             {view === 'week' && <WeekView weekStart={weekStart} focusDate={focusDate} />}
             {view === 'month' && <MonthView monthStart={monthStart} />}
             {view === 'settings' && <SettingsView />}
           </main>
 
-          <nav className="fixed bottom-0 inset-x-0 z-30 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pointer-events-none">
+          <nav className="vt-nav fixed bottom-0 inset-x-0 z-30 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pointer-events-none">
             <div className="max-w-xl mx-auto space-y-2 pointer-events-auto">
               {view !== 'settings' && (
                 <div className="mx-auto w-fit flex items-center gap-1 rounded-full bg-surface/95 backdrop-blur card-shadow border border-line p-1">
@@ -181,10 +199,13 @@ export function App() {
                 ).map(([v, label, icon]) => (
                   <button
                     key={v}
-                    onClick={() => {
-                      setFocusDate(undefined);
-                      setView(v);
-                    }}
+                    onClick={() =>
+                      v !== view &&
+                      transition('tab', () => {
+                        setFocusDate(undefined);
+                        setView(v);
+                      })
+                    }
                     className={`h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
                       view === v ? 'bg-sport shadow-lg shadow-black/20' : 'text-white/60'
                     }`}

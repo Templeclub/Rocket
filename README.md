@@ -27,6 +27,8 @@ Aucune proposition n’est appliquée sans ton accord, et chaque choix accepté 
 
 Le bilan affiche aussi la semaine écoulée **par rapport à l’objectif** (objectif atteint / presque / en dessous, écart, vélo au global, sortie longue faite ou non, semaine tenue, suivi du programme) et permet de cocher **les jours à Paris** de la semaine à planifier, avec « Réajuster la semaine » si des séances ne collent plus.
 
+**Animations** (`src/ui/motion.ts`, fin de `src/index.css`), sans bibliothèque : transitions d'écran du navigateur (View Transitions) entre onglets et d'une semaine à l'autre (flèches ou glissé à gauche/droite sur l'écran), groupes de jours qui apparaissent l'un après l'autre, carte qui s'enfonce au toucher, coche qui se dessine sur « Fait », carte qui glisse vers son nouveau jour après un report ou un échange (et revient si on annule), panneaux qui montent avec un léger rebond et se ferment en les glissant vers le bas, heures qui défilent et barres qui se remplissent. 150 à 250 ms ; tout est coupé par le réglage « Vibrations et animations » et quand le téléphone demande de réduire les animations.
+
 **Débrief après chaque séance récupérée** (`src/engine/debrief.ts`) : la séance faite est comparée au prévu.
 - **Durée** : complète (≥ 90 %), un peu courte, écourtée (< 75 %), plus longue (> 120 %).
 - **Intensité** : au home-trainer, la puissance moyenne face à la moyenne visée par les blocs (% FTP, récupérations comprises ; une endurance au-dessus de la Z2 est signalée) ; dehors et en course, la FC moyenne face à la zone visée, ou à la FC attendue sur l’ensemble des blocs quand la séance mélange des zones.

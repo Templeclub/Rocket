@@ -41,6 +41,8 @@ export const CONFIG = {
   },
 
   ui: {
+    /** Glissé horizontal minimal (px) pour changer de semaine ou de mois. */
+    swipeMinPx: 70,
     /** Durée d'affichage du bandeau « Annuler l'action », en ms. */
     undoToastMs: 5000,
     /** Nombre de jours proposés dans la feuille de report. */

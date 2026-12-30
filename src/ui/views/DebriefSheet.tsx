@@ -30,7 +30,7 @@ export function DebriefView({ d }: { d: Debrief }) {
   return (
     <div className="space-y-1 text-sm">
       <div className="flex items-center gap-2">
-        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${VERDICT_CLS[d.verdict]}`}>{VERDICT_LABEL[d.verdict]}</span>
+        <span className={`shrink-0 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full ${VERDICT_CLS[d.verdict]}`}>{VERDICT_LABEL[d.verdict]}</span>
         <span className="text-muted">{d.headline}</span>
       </div>
       <ul className="space-y-0.5">
