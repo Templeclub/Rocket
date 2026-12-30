@@ -76,3 +76,34 @@ export function weekEnd(start: LocalDate): LocalDate {
 export function enduranceTarget(plan: Pick<WeekPlan, 'targetHours'> | undefined, sum: WeekSummary): number {
   return plan ? plan.targetHours : sum.endurance.plannedH;
 }
+
+/** Une ligne du récap de la semaine : le vélo regroupe extérieur et home-trainer, le reste par discipline. */
+export interface SummaryRow {
+  key: 'bike' | Exclude<SportKey, 'gravel-out' | 'gravel-in'>;
+  plannedH: number;
+  doneH: number;
+  /** Pour le vélo : le détail extérieur / home-trainer (couleurs de la barre). */
+  parts?: { k: 'gravel-out' | 'gravel-in'; plannedH: number; doneH: number }[];
+}
+
+/**
+ * Lignes du récap : une sortie prévue dehors et faite sur Rouvy compte dans le même total vélo
+ * (au lieu de « gravel 0 / 1h30 » et « HT 1h37 / 0 »). Les lignes vides sont omises.
+ */
+export function summaryRows(sum: WeekSummary): SummaryRow[] {
+  const out = sum.bySport['gravel-out'];
+  const ind = sum.bySport['gravel-in'];
+  const rows: SummaryRow[] = [
+    {
+      key: 'bike',
+      plannedH: out.plannedH + ind.plannedH,
+      doneH: out.doneH + ind.doneH,
+      parts: [
+        { k: 'gravel-out', plannedH: out.plannedH, doneH: out.doneH },
+        { k: 'gravel-in', plannedH: ind.plannedH, doneH: ind.doneH },
+      ],
+    },
+    ...(['run', 'swim', 'football', 'enduro'] as const).map((k) => ({ key: k, plannedH: sum.bySport[k].plannedH, doneH: sum.bySport[k].doneH })),
+  ];
+  return rows.filter((r) => r.plannedH > 0 || r.doneH > 0);
+}

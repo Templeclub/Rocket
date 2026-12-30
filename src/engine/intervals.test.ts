@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enduranceTarget, summarize } from './stats';
+import { enduranceTarget, summarize, summaryRows } from './stats';
 import { dedupe, ICU_HISTORY_FROM, originOf, toActivity, classifyIcu, type IcuActivity } from './intervals';
 // @ts-expect-error module JavaScript de la fonction Netlify
 import { HISTORY_FROM } from '../../netlify/functions/intervals.mjs';
@@ -83,5 +83,20 @@ describe('objectif d’endurance de la semaine', () => {
     const sum = summarize([], [], '2026-12-07');
     expect(enduranceTarget({ targetHours: 7.5 }, sum)).toBe(7.5);
     expect(enduranceTarget(undefined, sum)).toBe(sum.endurance.plannedH);
+  });
+});
+
+describe('récap de la semaine : le vélo au global', () => {
+  it('additionne extérieur et home-trainer (sortie prévue dehors, faite sur Rouvy)', () => {
+    const s = { id: 's', date: '2026-12-12', sport: 'gravel', environment: 'outdoor', status: 'done', targetDurationMin: 90 } as never;
+    const foot = { id: 'f', date: '2026-12-10', sport: 'football', environment: 'outdoor', status: 'planned', targetDurationMin: 90 } as never;
+    const a = { id: 'a', date: '2026-12-12', sport: 'gravel', environment: 'indoor', durationSec: 97 * 60, source: 'intervals' } as never;
+    const rows = summaryRows(summarize([s, foot], [a], '2026-12-07'));
+    expect(rows.map((r) => r.key)).toEqual(['bike', 'football']);
+    expect(rows[0]).toMatchObject({ plannedH: 1.5, doneH: 97 / 60 });
+    expect(rows[0].parts).toEqual([
+      { k: 'gravel-out', plannedH: 1.5, doneH: 0 },
+      { k: 'gravel-in', plannedH: 0, doneH: 97 / 60 },
+    ]);
   });
 });

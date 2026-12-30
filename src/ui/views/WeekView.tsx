@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 import { db } from '../../db/db';
 import { addDays, cap, labelDay, weekDays } from '../../engine/dates';
 import { parisDaysOf } from '../../engine/planner';
-import { SPORT_KEYS, SPORT_META } from '../../engine/sports';
-import { enduranceTarget, summarize, type SportHours } from '../../engine/stats';
+import { SPORT_META } from '../../engine/sports';
+import { enduranceTarget, summarize, summaryRows, type SummaryRow } from '../../engine/stats';
 import type { Activity, LocalDate, PlannedSession, SportKey, WeekPlan } from '../../engine/types';
 import { formatHours } from '../../engine/zones';
 import { IconPlus } from '../components/Icons';
@@ -17,29 +17,50 @@ import { useWeekEvaluation, WeekEvaluationCard, WeekStrip } from '../components/
 import { useNav, useSettings, useToday } from '../hooks';
 import { SportGlyph } from '../components/SportGlyph';
 
-function Bar({ h, label, color, k }: { h: SportHours; label: string; color: string; k: SportKey }) {
-  const max = Math.max(h.plannedH, h.doneH, 0.01);
+function Bar({ row }: { row: SummaryRow }) {
+  const max = Math.max(row.plannedH, row.doneH, 0.01);
+  const k: SportKey = row.key === 'bike' ? 'gravel-out' : row.key;
+  const color = SPORT_META[k].color;
+  // Vélo : le réalisé se lit en deux couleurs (extérieur puis home-trainer), le prévu en fond.
+  const segments = row.parts ? row.parts.filter((p) => p.doneH > 0) : [{ k, doneH: row.doneH }];
+  const split = row.parts && row.parts.every((p) => p.doneH > 0);
   return (
-    <div className="flex items-center gap-2 text-[13px]">
-      <span className="w-24 shrink-0 truncate text-muted flex items-center gap-1.5">
-        <SportGlyph k={k} size={18} badge={false} />
-        {label}
-      </span>
-      <div className="flex-1 h-1.5 rounded-full bg-raised overflow-hidden relative">
-        <div className="absolute inset-y-0 left-0 rounded-full opacity-30" style={{ width: `${(h.plannedH / max) * 100}%`, background: color }} />
-        <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(h.doneH / max) * 100}%`, background: color }} />
+    <div className="text-[13px]">
+      <div className="flex items-center gap-2">
+        <span className="w-24 shrink-0 truncate text-muted flex items-center gap-1.5">
+          <SportGlyph k={k} size={18} badge={false} />
+          {row.key === 'bike' ? 'Vélo' : SPORT_META[k].short}
+        </span>
+        <div className="flex-1 h-1.5 rounded-full bg-raised overflow-hidden relative">
+          <div className="absolute inset-y-0 left-0 rounded-full opacity-30" style={{ width: `${(row.plannedH / max) * 100}%`, background: color }} />
+          <div className="absolute inset-y-0 left-0 flex rounded-full overflow-hidden" style={{ width: `${(row.doneH / max) * 100}%` }}>
+            {segments.map((p) => (
+              <div key={p.k} style={{ flexGrow: p.doneH, background: SPORT_META[p.k].color }} />
+            ))}
+          </div>
+        </div>
+        <span className="min-w-[4.5rem] shrink-0 text-right tabular-nums whitespace-nowrap">
+          {formatHours(row.doneH)}
+          <span className="text-muted"> / {formatHours(row.plannedH)}</span>
+        </span>
       </div>
-      <span className="w-[4.5rem] shrink-0 text-right tabular-nums">
-        {formatHours(h.doneH)}
-        <span className="text-muted"> / {formatHours(h.plannedH)}</span>
-      </span>
+      {split && (
+        <div className="pl-[6.5rem] text-[11px] text-muted tabular-nums flex gap-2.5">
+          {row.parts!.map((p) => (
+            <span key={p.k} className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: SPORT_META[p.k].color }} />
+              {p.k === 'gravel-out' ? 'dehors' : 'home-trainer'} {formatHours(p.doneH)}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 export function WeekSummaryPanel({ sessions, activities, weekStart, plan }: { sessions: PlannedSession[]; activities: Activity[]; weekStart: LocalDate; plan?: WeekPlan }) {
   const sum = summarize(sessions, activities, weekStart);
-  const rows = SPORT_KEYS.filter((k) => sum.bySport[k].plannedH > 0 || sum.bySport[k].doneH > 0);
+  const rows = summaryRows(sum);
   if (!rows.length) return null;
   const e = sum.endurance;
   return (
@@ -49,8 +70,8 @@ export function WeekSummaryPanel({ sessions, activities, weekStart, plan }: { se
         <span className="text-sm text-muted">/ {formatHours(enduranceTarget(plan, sum))} d’endurance faites</span>
         {sum.completionRate !== null && <span className="ml-auto text-xs text-muted tabular-nums">{Math.round(sum.completionRate * 100)} % des séances</span>}
       </div>
-      {rows.map((k) => (
-        <Bar key={k} k={k} h={sum.bySport[k]} label={SPORT_META[k].short} color={SPORT_META[k].color} />
+      {rows.map((r) => (
+        <Bar key={r.key} row={r} />
       ))}
     </section>
   );

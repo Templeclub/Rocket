@@ -23,6 +23,8 @@ Du **samedi au dimanche**, un bandeau « Confirme ta semaine du … » apparaît
 
 Aucune proposition n’est appliquée sans ton accord, et chaque choix accepté s’annule depuis le bandeau.
 
+**Récap de la semaine** : une seule ligne **Vélo** (extérieur et home-trainer additionnés, barre en deux couleurs avec le détail « dehors · home-trainer » dessous), puis course, natation, foot. Une sortie prévue dehors et faite sur Rouvy compte donc dans le même total.
+
 **Objectif d’endurance de la semaine** (« X h d’endurance faites sur Y ») : Y est l’objectif fixé par le programme pour la semaine. Ajouter, déplacer ou supprimer des séances ne le change pas ; il ne bouge que si le programme est recalculé (Paramètres → Programme, d’après le rythme réel des semaines passées).
 
 ### Gestes rapides
