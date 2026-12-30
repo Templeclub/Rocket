@@ -50,6 +50,8 @@ export function defaultAvailability(): Availability {
     template: Object.fromEntries(Object.entries(a.template).map(([k, v]) => [Number(k), { ...v }])),
     footballDays: [...a.footballDays],
     footballMin: a.footballMin,
+    footballOff: { ...a.footballOff },
+    blockShift: [],
     parisByWeek: {},
     weekdayMorningStart: a.weekdayMorningStart,
     exceptions: a.exceptions.map((e) => ({ ...e })),

@@ -257,7 +257,7 @@ export function longRide(minutes: number, phase: Phase, opts: LongRideOptions = 
     );
   }
   if (opts.note) notes.push(opts.note);
-  if (e) notes.push(`Séance structurée intégrée (${e.n} × ${e.each}' ${e.label.toLowerCase()}) : aucun matin de semaine n’est compatible avec le foot du lundi et du jeudi.`);
+  if (e) notes.push(`Séance structurée intégrée (${e.n} × ${e.each}' ${e.label.toLowerCase()}) : aucun jour de semaine ne laisse la place entre Paris, le foot et la récupération.`);
   return content({
     title: opts.title ?? (loaded ? 'Sortie longue chargée' : e ? `Sortie longue + ${e.label.toLowerCase()} ${e.n} × ${e.each}'` : 'Sortie longue'),
     sport: 'gravel',
@@ -370,6 +370,11 @@ export function football(minutes: number): SessionContent {
     rpe: 7,
     priority: 'optional',
   });
+}
+
+/** Vélo à la place d'un foot : même durée, le soir. */
+export function footballBike(minutes: number, phase: Phase): SessionContent & { alternative: SessionContent } {
+  return { ...htEndurance(minutes), notes: 'À la place du foot, le soir.', alternative: outdoorEndurance(minutes, phase) };
 }
 
 /** Bascule une séance sur sa variante (et garde l'ancienne en variante). */

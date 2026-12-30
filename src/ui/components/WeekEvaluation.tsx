@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { applyReplanWeek, clearParisWeek, generateProgram, loadWeekEvaluation, previewReplanWeek, raisePeakAndReplan, setParisDays, type WeekEvaluation } from '../../db/program';
 import { addDays, cap, isoWeekday, labelDay, labelWeek, labelWeekday, startOfWeek, weekDays } from '../../engine/dates';
-import { KIND_LABEL, PHASE_LABEL, parisDaysOf, toggleParisDay } from '../../engine/planner';
+import { canShiftBlock, footballSlots, KIND_LABEL, PHASE_LABEL, parisDaysOf, toggleParisDay } from '../../engine/planner';
 import { SPORT_META, sportKey } from '../../engine/sports';
 import { isPending } from '../../engine/status';
 import type { LocalDate, PlannedSession } from '../../engine/types';
@@ -100,6 +100,14 @@ export function WeekEvaluationCard({ weekStart, sessions, evaluation }: { weekSt
   const reco = sessions.filter((s) => isPending(s) && !s.confirmed);
   const football = sessions.filter((s) => s.sport === 'football' && s.status !== 'cancelled');
 
+  // Foot de la semaine et ce que j'en fais (joué, vélo, repos) ; le bloc de Pâques se règle au même endroit.
+  const slots = plan.kind === 'race' || plan.kind === 'travel' ? [] : footballSlots(weekStart, settings.availability);
+  const footLine = slots.length
+    ? `Foot : ${slots.map((s) => `${labelWeekday(s.date)}${s.mode === 'bike' ? ' → vélo' : s.mode === 'rest' ? ' → repos' : ''}`).join(', ')}`
+    : canShiftBlock(plan)
+      ? 'Long week-end'
+      : null;
+
   const replanProgram = async (raise?: number) => {
     const msg = raise
       ? `Relever le pic à ${formatHours(raise)} et recalculer le programme à partir de cette semaine ?`
@@ -135,6 +143,12 @@ export function WeekEvaluationCard({ weekStart, sessions, evaluation }: { weekSt
           {n}
         </p>
       ))}
+
+      {current && footLine && (
+        <button onClick={() => nav.open({ kind: 'football', weekStart })} className="block text-left text-xs text-muted -mt-1 py-1">
+          {footLine} · <span className="text-accent font-medium">modifier</span>
+        </button>
+      )}
 
       {current && (
         <div className="rounded-xl bg-raised/70 p-2.5 space-y-2">
@@ -250,7 +264,7 @@ export function ReplanSheet({ weekStart }: { weekStart: LocalDate }) {
     >
       {error && <p className="text-danger text-sm">{error}</p>}
       <p className="text-sm text-muted mb-3">
-        Avec tes jours à Paris et le foot du lundi et du jeudi. Les séances faites et celles ajoutées à la main sont gardées ; les nouvelles arrivent en « recommandées ».
+        Avec tes jours à Paris et tes choix de foot. Les séances faites et celles ajoutées à la main sont gardées ; les nouvelles arrivent en « recommandées ».
       </p>
       <div className="space-y-3">
         {byDay

@@ -2,12 +2,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type ReactNode } from 'react';
 import { db } from '../../db/db';
 import { CONFIG } from '../../engine/config';
-import { addDays, cap, diffDays, labelDay, labelWeekday } from '../../engine/dates';
+import { addDays, cap, diffDays, labelDay, labelWeekday, startOfWeek } from '../../engine/dates';
+import { footballDaysOf } from '../../engine/planner';
 import { SPORT_KEYS, SPORT_META, sportKey } from '../../engine/sports';
 import { isPending, postponeOptions } from '../../engine/status';
 import type { LocalDate, SportKey } from '../../engine/types';
 import { formatDuration, formatHours } from '../../engine/zones';
-import { useNav, useSessionActions } from '../hooks';
+import { useNav, useSessionActions, useSettings } from '../hooks';
 import { IconCheck, IconOpen, IconStar, IconX } from './Icons';
 import { Sheet } from './Sheet';
 import { SportGlyph } from './SportGlyph';
@@ -51,6 +52,7 @@ function Action({ label, onClick, children, tone }: { label: string; onClick: ()
 export function ActionsSheet({ id }: { id: string }) {
   const nav = useNav();
   const act = useSessionActions();
+  const settings = useSettings();
   const session = useLiveQuery(() => db.sessions.get(id), [id]);
   const start = act.today;
   const sessionDate = useLiveQuery(async () => (await db.sessions.get(id))?.date, [id]);
@@ -60,6 +62,7 @@ export function ActionsSheet({ id }: { id: string }) {
   const others = useLiveQuery(() => db.sessions.where('date').between(start, addDays(start, 14), true, false).toArray(), [start]);
   if (!session) return null;
   const pending = isPending(session);
+  const isSlot = footballDaysOf(startOfWeek(session.date), settings.availability).includes(session.date);
   const close = (fn: () => void) => () => {
     nav.close();
     fn();
@@ -114,6 +117,20 @@ export function ActionsSheet({ id }: { id: string }) {
             <IconOpen />
           </Action>
         </div>
+
+        {pending && session.sport === 'football' && session.date >= start && isSlot && (
+          <section>
+            <h3 className="text-sm font-semibold mb-2">Remplacer ce foot</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={close(() => act.setFootball(session.date, 'bike'))} className="h-12 rounded-2xl bg-raised font-medium active:scale-95">
+                Vélo {formatHours(session.targetDurationMin / 60)}
+              </button>
+              <button onClick={close(() => act.setFootball(session.date, 'rest'))} className="h-12 rounded-2xl bg-raised font-medium active:scale-95">
+                Repos
+              </button>
+            </div>
+          </section>
+        )}
 
         {pending && session.milestone && (
           <button onClick={() => nav.replace({ kind: 'longride' })} className="w-full h-12 rounded-2xl bg-accent-soft text-accent font-semibold">

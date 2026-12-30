@@ -3,6 +3,7 @@ import { addDays, addMonths, cap, labelMonth, labelWeek, startOfMonth, startOfWe
 import type { LocalDate } from '../engine/types';
 import { IconLeft, IconMonth, IconRight, IconSettings, IconWeek } from './components/Icons';
 import { ActionsSheet, CreateSheet } from './components/QuickSheets';
+import { FootballSheet } from './components/FootballSheet';
 import { ParisSheet, ReplanSheet } from './components/WeekEvaluation';
 import { ToastProvider } from './components/Toast';
 import { IntervalsAutoSync } from './IntervalsAutoSync';
@@ -52,6 +53,8 @@ function OverlayView({ o }: { o: Overlay }) {
       return <LongRideSheet />;
     case 'paris':
       return <ParisSheet weekStart={o.weekStart} />;
+    case 'football':
+      return <FootballSheet weekStart={o.weekStart} />;
     case 'settings':
       return <SettingsSheet section={o.section as SettingsSection} />;
     case 'review':

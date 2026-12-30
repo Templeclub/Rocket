@@ -5,7 +5,8 @@ import * as A from '../db/actions';
 import { xpOf } from '../engine/gamification';
 import { celebrate } from './feedback';
 import { transitionAsync } from './motion';
-import { setConfirmed, switchVariant } from '../db/program';
+import { setBlockShift, setConfirmed, setFootball, switchVariant } from '../db/program';
+import type { FootballMode } from '../engine/planner';
 import { labelDay, todayLocal } from '../engine/dates';
 import type { AppSettings, LocalDate } from '../engine/types';
 import { withDefaults } from '../engine/zones';
@@ -24,6 +25,7 @@ export type Overlay =
   | { kind: 'actions'; id: string }
   | { kind: 'replan'; weekStart: LocalDate }
   | { kind: 'paris'; weekStart: LocalDate }
+  | { kind: 'football'; weekStart: LocalDate }
   | { kind: 'settings'; section: string }
   | { kind: 'progress' }
   | { kind: 'longride' };
@@ -129,6 +131,16 @@ export function useSessionActions() {
       guard(async () => {
         const undo = await switchVariant(id);
         toast(`Basculée : ${title}`, undoAction(undo));
+      }),
+    setFootball: (date: LocalDate, mode: FootballMode) =>
+      guard(async () => {
+        const undo = await setFootball(date, mode);
+        toast(`${mode === 'play' ? 'Foot' : mode === 'bike' ? 'Vélo à la place du foot' : 'Repos à la place du foot'} · ${labelDay(date)}`, undoAction(undo));
+      }),
+    setBlockShift: (weekStart: LocalDate, on: boolean) =>
+      guard(async () => {
+        const undo = await setBlockShift(weekStart, on, today);
+        toast(on ? 'Bloc décalé au lundi férié' : 'Bloc remis du vendredi au dimanche', undoAction(undo));
       }),
     removeActivity: (id: string) =>
       guard(async () => {

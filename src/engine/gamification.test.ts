@@ -115,8 +115,8 @@ describe('jauge de préparation', () => {
     expect(r.focus.weight - r.focus.points).toBe(Math.max(...r.parts.map((p) => p.weight - p.points)));
   });
   it('sortie chargée et de nuit faites → spécifique', () => {
-    const d = doneUpTo('2027-03-08');
-    const r = readiness(input('2027-03-08', d), heldWeeks(input('2027-03-08', d)));
+    const d = doneUpTo('2027-03-22');
+    const r = readiness(input('2027-03-22', d), heldWeeks(input('2027-03-22', d)));
     const sp = r.parts.find((p) => p.key === 'specific')!;
     expect(sp.detail).toMatch(/✓ sortie chargée/);
     expect(sp.detail).toMatch(/✓ sortie de nuit/);
