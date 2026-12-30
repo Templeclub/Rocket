@@ -6,7 +6,7 @@ export const CONFIG = {
   timeZone: 'Europe/Paris',
 
   /** Version de la méthode de construction du plan (un programme plus ancien est à recalculer). */
-  planVersion: 2,
+  planVersion: 3,
 
   /** Plan démarrant le lundi 9 novembre 2026. */
   planStart: '2026-11-09',
@@ -148,7 +148,7 @@ export const CONFIG = {
         { name: 'Pèlerin', xp: 6000 },
         { name: 'Nomade', xp: 18000 },
         { name: 'Méhariste', xp: 33000 },
-        { name: 'Ascète du désert', xp: 48000 },
+        { name: 'Ascète du désert', xp: 46500 },
       ],
       finisher: 'Finisher',
     },
@@ -236,6 +236,12 @@ export const CONFIG = {
     saturdayShare: 0.6,
     /** Part du samedi dans un enchaînement de 2 jours (spécifique). */
     backToBackShare: 0.55,
+    /**
+     * Long week-end en spécifique = niveau × ce facteur, selon le nombre de foots mis au repos cette semaine-là (0, 1, 2).
+     * Le volume retiré au foot va aux trois journées ; le dernier bloc avant l'affûtage est la répétition générale.
+     */
+    specificBlockFactor: [1.3, 1.45, 1.6],
+    lastBlockFactor: [1.3, 1.65, 2],
     /** Répartition d'un bloc de 3 jours. */
     blockShares: [0.28, 0.44, 0.28],
     /** Durées arrondies à ce pas (minutes). */
@@ -247,6 +253,9 @@ export const CONFIG = {
     elevationPerKm: { base: 8, development: 10, specific: 13, taper: 10 },
     /** Variante home-trainer d'une sortie longue : durée maximale (minutes). */
     trainerVariantMaxMin: 120,
+    /** En spécifique, la sortie longue progresse plus vite et va plus loin (minutes). */
+    specificLongRideIncreaseMin: 120,
+    specificLongRideMaxMin: 480,
     /** Durée max sur une journée posée ou de week-end (minutes). */
     weekendMaxMin: 360,
   },
@@ -268,6 +277,19 @@ export const CONFIG = {
     /** Lundi et jeudi : obligatoires sauf à Paris, prioritaires sur les autres séances. */
     footballDays: [1, 4],
     footballMin: 90,
+    /** Foots mis au repos par défaut : le jeudi avant un bloc, le lundi après, puis tous à partir du 22 mars. */
+    footballOff: {
+      '2027-02-25': 'rest',
+      '2027-03-01': 'rest',
+      '2027-03-11': 'rest',
+      '2027-03-15': 'rest',
+      '2027-03-22': 'rest',
+      '2027-03-25': 'rest',
+      '2027-03-29': 'rest',
+      '2027-04-01': 'rest',
+    },
+    /** Lundis fériés pendant le programme : un long week-end peut s'y décaler (samedi, dimanche, lundi). */
+    holidayMondays: ['2027-03-29'] as string[],
     /** Présence à Paris posée depuis la vue semaine : nombre de jours par défaut. */
     parisDefaultLength: 2,
     exceptions: [

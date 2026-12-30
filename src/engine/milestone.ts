@@ -2,7 +2,7 @@
 
 import { CONFIG } from './config';
 import { addDays, isoWeekday, labelDay, startOfWeek } from './dates';
-import { dayException, footballDaysOf, parisDaysOf } from './planner';
+import { dayException, footballDaysOf, isShiftedBlock, parisDaysOf } from './planner';
 import { isPending } from './status';
 import type { AppSettings, Goal, LocalDate, PlannedSession, WeekPlan } from './types';
 import { formatDuration } from './zones';
@@ -30,7 +30,8 @@ export function longRideSlots(p: { month?: string; today: LocalDate; weeks: Week
     const day = p.sessions.filter((s) => s.date === d && s.status !== 'cancelled' && s.id !== p.current?.sessionId);
     const replaces = day.filter((s) => s.sport === 'gravel' && isPending(s) && !s.milestone);
     const slot = (level: SlotLevel, reason: string): Slot => ({ date: d, level, reason, replaces });
-    const isFriOfBlock = week?.kind === 'block' && wd === 5;
+    const shifted = isShiftedBlock(week, a);
+    const isFriOfBlock = week?.kind === 'block' && wd === 5 && !shifted;
     if (d < p.today) out.push(slot('no', 'Date passée.'));
     else if (!week) out.push(slot('no', 'Hors programme.'));
     else if (week.kind === 'taper' || week.kind === 'race') out.push(slot('no', 'Affûtage : trop près du départ.'));
@@ -39,7 +40,8 @@ export function longRideSlots(p: { month?: string; today: LocalDate; weeks: Week
     else if (day.some((s) => s.status === 'done')) out.push(slot('no', 'Une séance est déjà faite ce jour-là.'));
     else if (footballDaysOf(week.weekStart, a).includes(d)) out.push(slot('no', 'Jour de foot.'));
     else if (wd <= 5 && exc !== 'leave' && !isFriOfBlock) out.push(slot('no', 'Jour de travail : pose une journée pour l’utiliser.'));
-    else if (week.kind === 'block' && wd === 6) out.push(slot('best', 'Milieu du long week-end : la grande journée devient ta sortie longue, vendredi et dimanche sont raccourcis.'));
+    else if (shifted && wd === 7) out.push(slot('best', 'Milieu du long week-end : la grande journée devient ta sortie longue, samedi est raccourci.'));
+    else if (week.kind === 'block' && wd === 6 && !shifted) out.push(slot('best', 'Milieu du long week-end : la grande journée devient ta sortie longue, vendredi et dimanche sont raccourcis.'));
     else if (isFriOfBlock) out.push(slot('ok', 'Vendredi du long week-end (jour posé) : samedi et dimanche sont raccourcis.'));
     else if (week.kind === 'light') out.push(slot('ok', 'Semaine allégée : possible, mais la semaine ne sera plus vraiment légère.'));
     else if (wd === 7 && footballDaysOf(startOfWeek(addDays(d, 1)), a).includes(addDays(d, 1))) {

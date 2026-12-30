@@ -5,7 +5,7 @@
 
 import { CONFIG } from './config';
 import { diffDays, labelDay, weekDays } from './dates';
-import { buildWeek, dayException, footballDaysOf, parisDaysOf, parisRunDay, raceWeekOf } from './planner';
+import { buildWeek, dayException, footballSlots, parisDaysOf, parisRunDay, raceWeekOf } from './planner';
 import { isIntense, realRhythm, volumeCap, weekDone } from './review';
 import { isEndurance } from './sports';
 import { isPending } from './status';
@@ -23,7 +23,8 @@ export interface Issue {
 export function weekIssues(p: { weekStart: LocalDate; sessions: PlannedSession[]; settings: AppSettings; today: LocalDate; plan?: WeekPlan }): Issue[] {
   const a = p.settings.availability;
   const paris = new Set(parisDaysOf(p.weekStart, a));
-  const footDays = p.plan?.kind === 'travel' ? [] : footballDaysOf(p.weekStart, a);
+  const slots = p.plan?.kind === 'travel' || p.plan?.kind === 'race' ? [] : footballSlots(p.weekStart, a);
+  const footDays = slots.filter((s) => s.mode === 'play').map((s) => s.date);
   const list = p.sessions.filter((s) => inRange(s.date, p.weekStart, 7) && s.status !== 'cancelled');
   const future = list.filter((s) => isPending(s) && s.date >= p.today);
   const football = list.filter((s) => s.sport === 'football');
@@ -35,6 +36,11 @@ export function weekIssues(p: { weekStart: LocalDate; sessions: PlannedSession[]
     // Course générée à Paris : uniquement le 2e jour de présence (aucune si un seul jour).
     if (s.sport === 'run' && s.origin === 'generated' && paris.has(s.date) && s.date !== runDay) {
       issues.push({ sessionId: s.id, date: s.date, text: runDay ? `À Paris, la course se place le 2e jour (${labelDay(runDay)}).` : 'Un seul jour à Paris : pas de course prévue.' });
+      continue;
+    }
+    const swap = s.sport === 'football' && s.origin === 'generated' ? slots.find((x) => x.date === s.date && x.mode !== 'play') : undefined;
+    if (swap) {
+      issues.push({ sessionId: s.id, date: s.date, text: swap.mode === 'bike' ? 'Foot remplacé par du vélo ce jour-là.' : 'Foot mis au repos ce jour-là.' });
       continue;
     }
     if (s.sport === 'football' && paris.has(s.date)) {
@@ -134,7 +140,7 @@ export function rebuildWeek(p: {
   let specificCount = 0;
   for (const w of prior) {
     if (w.kind === 'load' || w.kind === 'block') {
-      intenseCount[w.phase]++;
+      if (w.kind === 'load') intenseCount[w.phase]++; // un bloc n'a pas de séance structurée
       if (w.phase === 'specific') specificCount++;
     }
   }
@@ -145,6 +151,8 @@ export function rebuildWeek(p: {
     goal: p.goal,
     occupied,
     keptMin,
+    prevWeek: [...prior].sort((x, y) => x.weekStart.localeCompare(y.weekStart)).at(-1),
+    prevLastBlock: p.week.kind === 'taper',
     longest: Math.max(CONFIG.startVolume.longestRideMin, ...prior.map((w) => w.longRideMin)),
     intenseCount,
     specificCount,

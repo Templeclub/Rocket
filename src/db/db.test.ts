@@ -10,7 +10,7 @@ import {
   saveActivity,
   swapSessions,
 } from './actions';
-import { DesertusDB, ensureSeeded, exportData, importData } from './db';
+import { DesertusDB, ensureSeeded, exportData, getSettings, importData } from './db';
 
 const TODAY = '2026-11-09';
 let d: DesertusDB;
@@ -100,7 +100,7 @@ describe('base locale', () => {
   });
 });
 
-import { applyActions, confirmWeek, generateProgram, loadReview, switchVariant } from './program';
+import { applyActions, confirmWeek, generateProgram, loadReview, setBlockShift, setFootball, switchVariant, upgradeProgram } from './program';
 
 describe('programme', () => {
   it('génère le programme jusqu’au Desertus à partir du 9 novembre', async () => {
@@ -309,5 +309,90 @@ describe('sortie de 6 h en mars', () => {
     await removeLongRide({ today: '2026-11-09' }, d);
     expect(await getLongRide(d)).toBeUndefined();
     expect((await week('2027-03-08')).find((s) => s.date === '2027-03-13')!.title).toMatch(/Bloc J2/);
+  });
+});
+
+describe('foot remplacé et bloc de Pâques', () => {
+  const all = async () => ({ s: (await d.sessions.toArray()).sort((x, y) => x.id.localeCompare(y.id)), w: await d.weeks.orderBy('weekStart').toArray(), a: (await getSettings(d)).availability });
+  const on = (date: string) => d.sessions.where('date').equals(date).toArray();
+  beforeEach(() => generateProgram({ today: '2026-11-06' }, d).then(() => undefined));
+
+  it('foot → vélo : une seule séance ce jour-là, cible +1h30, rien d’autre ne bouge ; annulable', async () => {
+    const before = await all();
+    const undo = await setFootball('2027-03-04', 'bike', d);
+    expect(await on('2027-03-04')).toMatchObject([{ sport: 'gravel', targetDurationMin: 90, confirmed: true }]);
+    const w = (await d.weeks.get('2027-03-01'))!;
+    expect(w.targetHours).toBe(before.w.find((x) => x.weekStart === '2027-03-01')!.targetHours + 1.5);
+    expect((await d.sessions.where('date').equals('2027-03-06').first())!.targetDurationMin).toBe(before.s.find((x) => x.date === '2027-03-06')!.targetDurationMin);
+    expect((await loadWeekEvaluation('2027-03-01', '2027-02-28', d)).issues).toEqual([]);
+    await undo();
+    expect(await all()).toEqual(before);
+  });
+
+  it('foot remis avant un bloc : la cible redescend, la replanification raccourcit les trois jours', async () => {
+    await setFootball('2027-03-11', 'play', d);
+    expect((await on('2027-03-11')).map((s) => s.sport)).toEqual(['football']);
+    expect((await d.weeks.get('2027-03-08'))!.targetHours).toBe(10.25);
+    await applyReplanWeek(await previewReplanWeek('2027-03-08', '2026-11-09', d), d);
+    expect((await on('2027-03-13'))[0].targetDurationMin).toBe(270);
+    await setFootball('2027-03-11', 'rest', d);
+    expect(await on('2027-03-11')).toEqual([]);
+    expect((await d.weeks.get('2027-03-08'))!.targetHours).toBe(11.5);
+  });
+
+  it('séance faite ce jour-là : gardée, rien n’est posé par-dessus', async () => {
+    const [foot] = await on('2027-03-04');
+    await markSessionDone(foot.id, d);
+    await setFootball('2027-03-04', 'bike', d);
+    expect((await on('2027-03-04')).map((s) => s.id)).toEqual([foot.id]);
+  });
+
+  it('bloc décalé au lundi de Pâques, puis remis, puis annulé', async () => {
+    const before = await all();
+    const undo = await setBlockShift('2027-03-22', true, '2026-11-09', d);
+    expect(await on('2027-03-26')).toEqual([]);
+    expect((await on('2027-03-29')).map((s) => s.title)).toEqual(['Répétition générale J3']);
+    expect((await d.weeks.get('2027-03-22'))!.notes.join()).toMatch(/lundi férié/);
+    const shifted = await all();
+    await setBlockShift('2027-03-22', false, '2026-11-09', d);
+    expect((await on('2027-03-29'))).toEqual([]);
+    expect((await d.weeks.orderBy('weekStart').toArray()).map((w) => [w.targetHours, w.notes])).toEqual(before.w.map((w) => [w.targetHours, w.notes]));
+    expect(shifted.a.blockShift).toEqual(['2027-03-22']);
+    await undo();
+    expect(await all()).toEqual({ ...before, a: { ...before.a, blockShift: [] } });
+  });
+
+  it('réglages enregistrés avant cette version : choix de foot par défaut ajoutés, le reste conservé', async () => {
+    const s = await getSettings(d);
+    const { footballOff: _f, blockShift: _b, ...old } = s.availability;
+    await d.settings.put({ ...s, profile: { ...s.profile, ftp: 240 }, availability: { ...old, footballMin: 75 } });
+    const r = await getSettings(d);
+    expect(r.profile.ftp).toBe(240);
+    expect(r.availability.footballMin).toBe(75);
+    expect(r.availability.footballOff?.['2027-03-25']).toBe('rest');
+  });
+});
+
+describe('passage au programme de mars (méthode v3)', () => {
+  it('ne touche ni janvier ni le réalisé, et donne le même mois de mars qu’un programme neuf', async () => {
+    await generateProgram({ today: '2026-11-06' }, d);
+    const fresh = await d.weeks.where('weekStart').aboveOrEqual('2027-02-15').toArray();
+    const freshS = (await d.sessions.where('date').aboveOrEqual('2027-02-15').sortBy('date')).map((s) => `${s.date} ${s.title} ${s.targetDurationMin}`);
+    // Programme v2 sur le téléphone : foot partout, blocs à 10 h, pas de cible de base.
+    await d.weeks.toCollection().modify((w) => {
+      w.version = 2;
+      delete w.baseHours;
+      if (w.kind === 'block' && w.phase === 'specific' && w.weekStart > '2027-03-01') w.targetHours = 10.25;
+    });
+    const [first] = await d.sessions.where('date').equals('2026-11-14').toArray();
+    await markSessionDone(first.id, d);
+    const before = await d.sessions.where('date').below('2027-02-15').sortBy('id');
+    const acts = await d.activities.toArray();
+    await upgradeProgram({ today: '2026-12-30' }, d);
+    expect(await d.sessions.where('date').below('2027-02-15').sortBy('id')).toEqual(before);
+    expect(await d.activities.toArray()).toEqual(acts);
+    expect((await d.sessions.where('date').aboveOrEqual('2027-02-15').sortBy('date')).map((s) => `${s.date} ${s.title} ${s.targetDurationMin}`)).toEqual(freshS);
+    expect((await d.weeks.where('weekStart').aboveOrEqual('2027-02-15').toArray()).map((w) => w.targetHours)).toEqual(fresh.map((w) => w.targetHours));
+    expect((await d.weeks.where('weekStart').aboveOrEqual('2026-12-28').toArray()).every((w) => w.version === 3)).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db } from '../../db/db';
-import { countManualFrom, generateProgram } from '../../db/program';
+import { countManualFrom, generateProgram, upgradeProgram, upgradeStart } from '../../db/program';
 import { addDays, labelShort, labelWeek, startOfWeek } from '../../engine/dates';
 import { CONFIG } from '../../engine/config';
 import { defaultStartWeek, KIND_LABEL, PHASE_LABEL } from '../../engine/planner';
@@ -16,8 +16,8 @@ export function useGenerate() {
   const toast = useToast();
   const today = useToday();
   const [busy, setBusy] = useState(false);
-  const run = async (fromWeek?: LocalDate) => {
-    const start = fromWeek ?? defaultStartWeek(today);
+  const run = async (fromWeek?: LocalDate, upgrade = false) => {
+    const start = upgrade ? (await upgradeStart(today)).fromWeek : (fromWeek ?? defaultStartWeek(today));
     const manual = await countManualFrom(start);
     let removeManual = false;
     if (manual > 0) {
@@ -27,7 +27,7 @@ export function useGenerate() {
     }
     setBusy(true);
     try {
-      const r = await generateProgram({ fromWeek: start, today, removeManual });
+      const r = await (upgrade ? upgradeProgram({ today, removeManual }) : generateProgram({ fromWeek: start, today, removeManual }));
       toast(`Programme prêt : ${r.weeks} semaines, ${r.sessions} séances`);
     } finally {
       setBusy(false);
@@ -122,13 +122,13 @@ export function ProgramUpgradeCard() {
   if (!outdated) return null;
   return (
     <section className="rounded-2xl bg-surface card-shadow border border-accent/40 p-3.5 space-y-2">
-      <h2 className="font-display font-bold">Nouvelle méthode de planification</h2>
+      <h2 className="font-display font-bold">Nouveau programme pour mars</h2>
       <p className="text-sm text-muted">
-        Plus de vélo : progression vers 8 h d’endurance, home-trainer le soir les jours à la maison, sorties longues jusqu’à près de 5 h, 3 longs week-ends en spécifique,
-        course d’abord à la maison. Ton réalisé et tes séances ajoutées à la main sont gardés ; les séances proposées à venir sont remplacées.
+        Mars change : foot mis au repos autour des longs week-ends et à partir du 22 mars, blocs plus longs, une vraie semaine de charge début mars et une sortie de 7 h. Tu peux
+        remettre ou remplacer chaque foot depuis la semaine. Janvier et ton réalisé ne bougent pas ; seules les séances proposées à partir de la mi-février sont remplacées.
       </p>
-      <button disabled={gen.busy} onClick={() => gen.run()} className="w-full h-11 rounded-xl bg-sport font-semibold">
-        {gen.busy ? 'Calcul…' : 'Recalculer mon programme'}
+      <button disabled={gen.busy} onClick={() => gen.run(undefined, true)} className="w-full h-11 rounded-xl bg-sport font-semibold">
+        {gen.busy ? 'Calcul…' : 'Mettre à jour mon programme'}
       </button>
     </section>
   );

@@ -10,6 +10,7 @@ import type {
   AppSettings,
   Availability,
   ExceptionKind,
+  FootballOff,
   Goal,
   LocalDate,
   Phase,
@@ -20,6 +21,7 @@ import type {
 } from './types';
 import {
   football,
+  footballBike,
   htEndurance,
   htIntense,
   htOpeners,
@@ -86,14 +88,77 @@ export function parisRunDay(weekStart: LocalDate, a: Availability): LocalDate | 
   return days.length >= 2 ? days[1] : null;
 }
 
-/** Jours de foot d'une semaine : lundi et jeudi, sauf à Paris, en voyage ou indisponible. */
-export function footballDaysOf(weekStart: LocalDate, a: Availability): LocalDate[] {
+export type FootballMode = 'play' | FootballOff;
+
+/** Créneaux de foot d'une semaine (lundi et jeudi, sauf à Paris, en voyage ou indisponible) et ce que j'en fais. */
+export function footballSlots(weekStart: LocalDate, a: Availability): { date: LocalDate; mode: FootballMode }[] {
   const paris = new Set(parisDaysOf(weekStart, a));
-  return weekDays(weekStart).filter((d) => {
-    const exc = dayException(d, a);
-    // Pas de foot à Paris, en voyage ni pendant les congés (club en pause) : à ajouter à la main si je joue.
-    return a.footballDays.includes(isoWeekday(d)) && !paris.has(d) && exc === null;
-  });
+  const blockMonday = a.blockShift?.includes(addDays(weekStart, -7)) ? weekStart : null;
+  return weekDays(weekStart)
+    .filter((d) => {
+      const exc = dayException(d, a);
+      // Pas de foot à Paris, en voyage ni pendant les congés (club en pause) : à ajouter à la main si je joue.
+      return a.footballDays.includes(isoWeekday(d)) && !paris.has(d) && exc === null && d !== blockMonday;
+    })
+    .map((date) => ({ date, mode: a.footballOff?.[date] ?? 'play' }));
+}
+
+/** Jours où je joue au foot cette semaine-là. */
+export function footballDaysOf(weekStart: LocalDate, a: Availability): LocalDate[] {
+  return footballSlots(weekStart, a)
+    .filter((s) => s.mode === 'play')
+    .map((s) => s.date);
+}
+
+/** Long week-end décalé au samedi-dimanche-lundi (lundi férié) : son 3e jour tombe la semaine suivante. */
+export function isShiftedBlock(w: WeekPlan | undefined, a: Availability): boolean {
+  return w?.kind === 'block' && !!a.blockShift?.includes(w.weekStart);
+}
+
+/** Le lundi qui suit est férié : ce bloc peut se faire sans poser le vendredi. */
+export function canShiftBlock(w: WeekPlan): boolean {
+  return w.kind === 'block' && CONFIG.availability.holidayMondays.includes(addDays(w.weekStart, 7));
+}
+
+const BLOCK_DAYS_NOTE = {
+  fri: 'Long week-end : pose ton vendredi pour enchaîner 3 longues journées (sinon décale la sortie du vendredi).',
+  mon: 'Long week-end : samedi, dimanche et lundi férié, sans poser de jour.',
+};
+
+/** Notes d'une semaine accordées aux jours choisis pour le long week-end. */
+export function notesWithOptions(w: WeekPlan, a: Availability): string[] {
+  const { fri, mon } = BLOCK_DAYS_NOTE;
+  return w.notes.map((n) => (n === fri || n === mon ? (isShiftedBlock(w, a) ? mon : fri) : n));
+}
+
+const bikeSwapHours = (w: WeekPlan, a: Availability) =>
+  w.kind === 'race' || w.kind === 'travel' ? 0 : (footballSlots(w.weekStart, a).filter((s) => s.mode === 'bike').length * a.footballMin) / 60;
+
+/** Heures du 3e jour d'un bloc décalé (à compter sur la semaine suivante). */
+function shiftedMondayHours(block: WeekPlan, a: Availability): number {
+  const last = P.blockShares[2];
+  return ((block.targetHours - bikeSwapHours(block, a)) * last) / (1 - last);
+}
+
+/**
+ * Cible d'une semaine après mes choix de foot et de long week-end :
+ * - foot mis au repos une semaine de bloc (spécifique) : le bloc s'allonge ;
+ * - foot remplacé par du vélo : ces heures s'ajoutent, elles ne raccourcissent pas les sorties longues ;
+ * - bloc décalé : le lundi est compté sur la semaine suivante.
+ */
+export function targetWithOptions(week: WeekPlan, prev: WeekPlan | undefined, a: Availability, raceWeek: LocalDate): number {
+  if (week.kind === 'race' || week.kind === 'travel') return week.targetHours;
+  let t = week.baseHours ?? week.targetHours;
+  if (week.kind === 'block' && week.phase === 'specific' && prev?.kind !== 'travel') {
+    const rest = footballSlots(week.weekStart, a).filter((s) => s.mode === 'rest').length;
+    const isLast = phaseOf(addDays(week.weekStart, 14), raceWeek) === 'taper';
+    const factors = isLast ? P.lastBlockFactor : P.specificBlockFactor;
+    t = (t / R.blockWeekCap) * factors[Math.min(rest, factors.length - 1)];
+  }
+  if (isShiftedBlock(week, a)) t *= 1 - P.blockShares[2];
+  if (prev && isShiftedBlock(prev, a)) t += shiftedMondayHours(prev, a);
+  t += bikeSwapHours(week, a);
+  return Math.floor(t * 4 + 1e-9) / 4;
 }
 
 /**
@@ -148,6 +213,7 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
   let streak: number;
   let lastBlockIdx = -Infinity;
   let prevKind: WeekKind | undefined = prior.at(-1)?.kind;
+  let beforePrevKind: WeekKind | undefined = prior.at(-2)?.kind;
   if (prior.length) {
     streak = 0;
     for (let i = prior.length - 1; i >= 0 && !REDUCED_KINDS.includes(prior[i].kind); i--) streak++;
@@ -179,7 +245,8 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
     if (w === raceWeek) kind = 'race';
     else if (phase === 'taper') kind = 'taper';
     else if (isTravelWeek(w, a)) kind = 'travel';
-    else if (prevKind === 'block') kind = 'light';
+    // Bloc de reprise après le voyage : trois semaines déjà creuses avant lui, donc pas d'allégée derrière.
+    else if (prevKind === 'block' && beforePrevKind !== 'travel') kind = 'light';
     // Spécifique : un long week-end de 3 jours une semaine sur deux (3 week-ends prolongés entre fin février et fin mars).
     else if (phase === 'specific' && blockAllowed) kind = 'block';
     else if (streak >= R.lightWeekEveryMax - 1) kind = 'light';
@@ -202,7 +269,9 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
         notes.push(
           isLeaveBlockWeek(w, a)
             ? 'Semaine bloc sur les congés : 3 longues journées enchaînées.'
-            : 'Long week-end : pose ton vendredi pour enchaîner 3 longues journées (sinon décale la sortie du vendredi).',
+            : a.blockShift?.includes(w)
+              ? BLOCK_DAYS_NOTE.mon
+              : BLOCK_DAYS_NOTE.fri,
         );
         if (prevKind === 'travel') notes.push('Reprise après le voyage : journées en endurance, sans forcer.');
         break;
@@ -218,17 +287,19 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
         break;
       case 'race':
         target = level * P.raceWeekFactor;
-        notes.push('Semaine de l’objectif : déblocage léger, repos ; pas de foot à J-2.');
+        notes.push('Semaine de l’objectif : déblocage léger, repos ; pas de foot.');
         break;
     }
-    target = Math.floor(target * 4 + 1e-9) / 4;
 
     if (kind === 'load' || kind === 'block') {
       streak++;
       if (kind === 'block') lastBlockIdx = i;
     } else streak = 0;
+    beforePrevKind = prevKind;
     prevKind = kind;
-    weeks.push({ weekStart: w, phase, kind, targetHours: target, longRideMin: 0, notes, generatedAt: now, version: CONFIG.planVersion });
+    const plan: WeekPlan = { weekStart: w, phase, kind, targetHours: Math.floor(target * 4 + 1e-9) / 4, baseHours: target, longRideMin: 0, notes, generatedAt: now, version: CONFIG.planVersion };
+    plan.targetHours = targetWithOptions(plan, weeks.at(-1) ?? prior.at(-1), a, raceWeek);
+    weeks.push(plan);
   }
   return weeks;
 }
@@ -250,6 +321,8 @@ interface BuildCtx {
   /** Minutes d'endurance déjà couvertes par les séances gardées. */
   keptMin?: number;
   goal: Goal;
+  /** Semaine précédente du programme (repos après un bloc, 3e jour d'un bloc décalé). */
+  prevWeek?: WeekPlan;
   /** Plus longue sortie prévue ou faite jusqu'ici (minutes). */
   longest: number;
   /** Nombre de séances structurées déjà générées par phase (progression). */
@@ -258,6 +331,8 @@ interface BuildCtx {
   specificCount: number;
   /** Dernière semaine de charge (ou long week-end) avant l'affûtage ? */
   lastLoadBeforeTaper: boolean;
+  /** Le bloc de la semaine précédente était-il le dernier (répétition générale) ? */
+  prevLastBlock?: boolean;
   /** La sortie de nuit est-elle déjà prévue ? */
   nightPlanned?: boolean;
   now: number;
@@ -277,6 +352,8 @@ function isFreeDay(d: Day) {
 function canBike(d: Day) {
   return d.exc !== 'runOnly' && d.exc !== 'unavailable' && !d.paris;
 }
+
+const BLOCK_NOTE = 'Enchaînement : rester en Z2, tester la récupération et l’alimentation.';
 
 export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
   const a = ctx.settings.availability;
@@ -299,15 +376,27 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
   const phase = week.phase;
   const tmpl = (d: Day) => a.template[d.wd] ?? { minutes: 0, paris: false };
 
-  // Football : lundi et jeudi, obligatoires sauf à Paris ou en voyage, prioritaires ce jour-là.
-  // Semaine de l'objectif : pas de foot dans les 3 jours avant le départ (risque de blessure).
-  const footDays = week.kind === 'travel' ? [] : footballDaysOf(week.weekStart, a).filter((d) => !(week.kind === 'race' && diffDays(ctx.goal.date, d) <= 3));
+  // Football : lundi et jeudi, sauf à Paris, en voyage ou si je l'ai remplacé ; prioritaire ce jour-là.
+  // Semaine de l'objectif : pas de foot (risque de blessure).
+  const slots = week.kind === 'travel' || week.kind === 'race' ? [] : footballSlots(week.weekStart, a);
+  const footDays = slots.filter((s) => s.mode === 'play').map((s) => s.date);
   const footWds = footDays.map((d) => isoWeekday(d));
   for (const fd of footDays) {
     const d = days.find((x) => x.date === fd)!;
     if (!used.has(d.date)) add(football(a.footballMin), take(d)!);
   }
   let budget = Math.round(week.targetHours * 60) - (ctx.keptMin ?? 0);
+
+  // Foot remplacé : vélo le soir à la même heure (compté dans la cible), ou jour laissé au repos.
+  for (const s of slots) {
+    if (s.mode === 'play' || used.has(s.date)) continue;
+    const d = take(days.find((x) => x.date === s.date))!;
+    if (s.mode === 'bike') {
+      const { alternative, ...bike } = footballBike(a.footballMin, phase);
+      add(bike, d, alternative);
+      budget -= a.footballMin;
+    }
+  }
 
   // Voyage : course uniquement.
   if (week.kind === 'travel') {
@@ -340,9 +429,9 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
   const taper = week.kind === 'taper';
   const block = week.kind === 'block';
 
-  // Semaine de l'objectif : déblocage en début de semaine, activation la veille du départ.
+  // Semaine de l'objectif : déblocage en milieu de semaine, activation la veille du départ.
   if (week.kind === 'race') {
-    const k = take(days.find((d) => homeDay(d) && notNearFootball(d)));
+    const k = take(days.filter((d) => homeDay(d) && d.wd <= 4).at(-1));
     if (k) add(htOpeners(Math.min(45, k.minutes)), k);
     const fri = days.find((d) => d.wd === 5 && !used.has(d.date) && canBike(d));
     if (fri) {
@@ -350,6 +439,23 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
       add(outdoor ? outdoorEndurance(30, phase, 'optional', 'Activation 30\'') : htEndurance(30, 'optional', 'HT Activation 30\''), take(fri)!);
     }
     return finish(out, week);
+  }
+
+  // Lendemain de bloc : le 3e jour d'un bloc décalé au lundi, sinon repos.
+  const longCap =
+    phase === 'specific' || isShiftedBlock(ctx.prevWeek, a)
+      ? Math.min(ctx.longest + P.specificLongRideIncreaseMin, P.specificLongRideMaxMin)
+      : Math.min(ctx.longest + R.longestRideIncreaseMin, P.weekendMaxMin);
+  const round = (m: number) => Math.max(0, Math.floor(m / P.roundMin) * P.roundMin);
+  if (ctx.prevWeek?.kind === 'block') {
+    const mon = days[0];
+    if (isShiftedBlock(ctx.prevWeek, a) && !used.has(mon.date) && canBike(mon)) {
+      const m = Math.min(round(shiftedMondayHours(ctx.prevWeek, a) * 60), longCap);
+      add(longRide(m, 'specific', { title: ctx.prevLastBlock ? 'Répétition générale J3' : 'Bloc J3 chargé', loaded: true, note: BLOCK_NOTE }), mon, trainerVariant(m, 'key'));
+      used.add(days[1].date);
+      budget -= m;
+    }
+    used.add(mon.date);
   }
 
   // 1. Séance structurée (clé) : un jour à la maison, pas à côté du foot (R7). Sinon, intégrée au samedi.
@@ -364,32 +470,35 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
     add(c, intenseDay);
     budget -= keyMin;
   }
-  const effortsInRide = !intenseDay && !light && !block;
+  // En spécifique, même l'allégée garde un court rappel de tempo : on réduit le volume, pas l'intensité.
+  const effortsInRide = !intenseDay && !block && (!light || phase === 'specific');
 
   // 2. Course à pied (gardée) : réservée maintenant, placée après le vélo (un jour à la maison en priorité, Paris en dernier recours).
   const runMin = block ? 0 : phase === 'base' || light || taper ? P.runMin[0] : P.runMin[1];
   budget -= runMin;
 
   // 3. Week-end : sortie longue, enchaînement ou long week-end de 3 jours.
-  const longCap = Math.min(ctx.longest + R.longestRideIncreaseMin, P.weekendMaxMin);
   const sat = days.find((d) => d.wd === 6 && isFreeDay(d) && !used.has(d.date));
   const sun = days.find((d) => d.wd === 7 && isFreeDay(d) && !used.has(d.date));
-  const blockFirstDay = block ? days.find((d) => d.wd === 5 && !used.has(d.date) && canBike(d)) : undefined;
+  const shifted = isShiftedBlock(week, a);
+  if (shifted) used.add(days[4].date); // bloc samedi-lundi : vendredi au repos
+  const blockFirstDay = block && !shifted ? days.find((d) => d.wd === 5 && !used.has(d.date) && canBike(d)) : undefined;
   const rides: { day: Day; min: number; opts: Parameters<typeof longRide>[2] }[] = [];
   let rest = Math.max(budget, 0);
   const specialIdx = phase === 'specific' && (week.kind === 'load' || block) ? ctx.specificCount++ : -1;
   const loaded = phase === 'specific' && (specialIdx === 0 || block || ctx.lastLoadBeforeTaper);
-  const round = (m: number) => Math.max(0, Math.floor(m / P.roundMin) * P.roundMin);
 
   // Long week-end : vendredi (posé), samedi, dimanche ; un jour déjà pris (ex. la sortie de 6 h) est laissé tel quel.
   const blockDays = block ? ([blockFirstDay, sat, sun].map((d, j) => (d ? { d, j } : null)).filter(Boolean) as { d: Day; j: number }[]) : [];
-  if (block && blockDays.length >= 2) {
-    const raw = blockDays.map(({ j }) => (blockFirstDay ? P.blockShares[j] : [0, P.backToBackShare, 1 - P.backToBackShare][j]));
+  if (block && (blockDays.length >= 2 || (shifted && blockDays.length))) {
+    // Bloc décalé : samedi = J1, dimanche = J2, le lundi (J3) est posé avec la semaine suivante.
+    const raw = blockDays.map(({ j }) => (shifted ? P.blockShares[j - 1] : blockFirstDay ? P.blockShares[j] : [0, P.backToBackShare, 1 - P.backToBackShare][j]));
     const total = raw.reduce((t, x) => t + x, 0);
     const shares = raw.map((x) => x / total);
     const longest = Math.max(...shares);
     const topMin = Math.min(round(rest * longest), longCap);
-    blockDays.forEach(({ d, j }, i) => {
+    blockDays.forEach(({ d, j: jour }, i) => {
+      const j = shifted ? jour - 1 : jour;
       const m = Math.min(round(rest * shares[i]), topMin);
       take(d);
       rides.push({
@@ -398,7 +507,7 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
         opts: {
           title: ctx.lastLoadBeforeTaper ? `Répétition générale J${j + 1}` : `Bloc J${j + 1}${loaded ? ' chargé' : ''}`,
           loaded,
-          note: j === 0 && d.exc !== 'leave' ? 'Jour à poser (congé ou RTT).' : j > 0 ? 'Enchaînement : rester en Z2, tester la récupération et l’alimentation.' : undefined,
+          note: j === 0 && d.exc !== 'leave' ? 'Jour à poser (congé ou RTT).' : j > 0 ? BLOCK_NOTE : undefined,
         },
       });
     });
@@ -421,7 +530,7 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
     const night = phase === 'specific' && light && !ctx.nightPlanned;
     if (night) ctx.nightPlanned = true;
     const title = ctx.lastLoadBeforeTaper ? 'Répétition générale J1' : night ? 'Sortie longue qui finit de nuit' : undefined;
-    const efforts = effortsInRide && s1 >= 75 ? rideEfforts(phase, taper, ctx.intenseCount[phase]++) : undefined;
+    const efforts = effortsInRide && s1 >= 75 ? light ? LIGHT_TEMPO : rideEfforts(phase, taper, ctx.intenseCount[phase]++) : undefined;
     rides.push({ day: sat, min: s1, opts: { title, loaded, efforts, nightSunset: night ? daylight(sat.date).sunset : undefined } });
     rest -= s1;
     // Dimanche : enchaînement (en spécifique, c'est une clé).
@@ -496,6 +605,8 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
   return finish(out, week);
 }
 
+const LIGHT_TEMPO: RideEfforts = { label: 'Tempo', n: 2, each: 10, rec: 5, hrZone: 3, rpe: 6 };
+
 /** Efforts structurés intégrés à une sortie extérieure (cibles en zone de FC et RPE). */
 function rideEfforts(phase: Phase, taper: boolean, index: number): RideEfforts {
   if (taper) return { label: 'Accélérations', n: 3, each: 3, rec: 3, hrZone: 4, rpe: 7 };
@@ -540,7 +651,7 @@ export function generatePlan(input: PlanInput): PlanOutput {
   for (const w of prior) {
     if (w.weekStart >= input.startWeek) continue;
     if (w.kind === 'load' || w.kind === 'block') {
-      intenseCount[w.phase]++;
+      if (w.kind === 'load') intenseCount[w.phase]++; // un bloc n'a pas de séance structurée
       if (w.phase === 'specific') specificCount++;
     }
   }
@@ -554,9 +665,12 @@ export function generatePlan(input: PlanInput): PlanOutput {
     lastLoadBeforeTaper: false,
     now,
   };
+  const lastPrior = [...prior].filter((w) => w.weekStart < input.startWeek).sort((x, y) => x.weekStart.localeCompare(y.weekStart)).at(-1);
   const sessions: PlannedSession[] = [];
   weeks.forEach((w, i) => {
     ctx.lastLoadBeforeTaper = i === lastLoadIdx && w.phase === 'specific';
+    ctx.prevWeek = weeks[i - 1] ?? lastPrior;
+    ctx.prevLastBlock = w.kind === 'taper';
     const kept = (input.keep ?? []).filter((k) => k.status !== 'cancelled' && diffDays(k.date, w.weekStart) >= 0 && diffDays(k.date, w.weekStart) < 7);
     ctx.occupied = new Set(kept.map((k) => k.date));
     ctx.keptMin = kept.filter((k) => k.sport !== 'football' && k.sport !== 'enduro').reduce((t, k) => t + k.targetDurationMin, 0);

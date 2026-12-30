@@ -57,7 +57,7 @@ Tu vas construire avec moi **Ascèse**, une application web progressive (PWA) pe
 | Samedi | jusqu'à 6 h | — | |
 | Dimanche | jusqu'à 6 h | — | |
 
-- **Foot :** obligatoire le lundi et le jeudi **sauf quand je suis à Paris**, et prioritaire : rien d'autre n'est prévu ces jours-là.
+- **Foot :** obligatoire le lundi et le jeudi **sauf quand je suis à Paris**, et prioritaire : rien d'autre n'est prévu ces jours-là. En mars, je peux le remplacer date par date par du vélo ou du repos.
 - **Paris :** course à pied uniquement (pas de vélo). Les jours à Paris changent d'une semaine à l'autre.
 - **Pas de double séance** dans la journée, hors home-trainer du soir les jours à la maison sans foot.
 - **Exceptions connues :**
@@ -140,7 +140,7 @@ netlify/tests/
 |---|---|---|
 | 9 nov → 28 déc | **Base** (bleu) | charge, allégées le 23 nov et le 14 déc ; **bloc des congés** 1er–3 janv (3 longues journées, sans foot) |
 | 4 janv → 8 févr | **Développement** (ambre) | montée vers 8 h, allégées le 4 janv et le 1er févr ; **voyage course uniquement** du 6 au 20 févr |
-| 15 févr → 28 mars | **Spécifique** (orange vif) | **3 longs week-ends de 3 jours** (vendredis posés 26 févr, 12 et 26 mars), une semaine allégée entre deux ; sortie qui finit de nuit ; vélo chargé ; répétition générale au dernier |
+| 15 févr → 28 mars | **Spécifique** (orange vif) | **3 longs week-ends de 3 jours** (vendredis posés 26 févr, 12 et 26 mars), **semaine de charge le 1er mars** (pas d'allégée après le bloc de reprise), allégée le 15 mars ; sortie qui finit de nuit ; vélo chargé ; répétition générale au dernier (~15h30, dont une sortie de 7 h) |
 | 29 mars → 10 avril | **Affûtage** (vert) | déblocage, volume −40 % puis −65 % ; pas de foot la semaine de l'objectif |
 
 **Volume, méthode v2.** Le volume s'exprime en heures d'**endurance** (vélo, course, natation), le foot s'ajoute en plus.
@@ -148,11 +148,11 @@ netlify/tests/
 - **Seuil de suivi :** tant que la dernière semaine de charge est faite à **80 %** ou plus, le plan continue. Sinon, le plafond revient au rythme réel × 1,10.
 - **Semaines types :**
   - **allégée** : −30 % toutes les 3 à 4 semaines ;
-  - **bloc** : ≤ rythme × 1,30, au plus une toutes les 3 semaines (une sur deux en spécifique), suivie d'une allégée, et seulement si la semaine d'avant est faite à 80 % ;
+  - **bloc** : ≤ rythme × 1,30 (voir « Foot remplacé » pour le spécifique), au plus une toutes les 3 semaines (une sur deux en spécifique), suivie d'une allégée, et seulement si la semaine d'avant est faite à 80 % ;
   - **retour de voyage** : × 0,9 ;
   - **affûtage** : × 0,6 puis × 0,35.
 - **Sortie longue :**
-  - au plus la plus longue des 4 dernières semaines + 45 min ;
+  - au plus la plus longue prévue jusque-là + 45 min ; en spécifique + 2 h, 8 h maximum ;
   - le samedi prend environ 55 % de la semaine et laisse ~2h30 au dimanche et à la semaine ;
   - le dimanche fait au plus 75 % du samedi ;
   - un bloc de 3 jours se répartit 28 / 44 / 28 %.
@@ -161,7 +161,14 @@ netlify/tests/
   - vitesse gravel 17 km/h, 15 km/h chargé ;
   - D+ par km : 8 en base, 10 en développement, 13 en spécifique, 10 en affûtage ;
   - variante home-trainer d'une sortie longue : 2 h maximum ;
-  - journée posée ou de week-end : 6 h maximum.
+  - journée posée ou de week-end : 6 h maximum (8 h en spécifique).
+- **Foot remplacé :** chaque foot a trois états, joué, vélo 1h30 le soir, ou repos.
+  - **vélo** : ces heures s'ajoutent à l'objectif de la semaine, les sorties longues ne sont pas raccourcies ;
+  - **repos** une semaine de bloc : le bloc passe de × 1,30 à × 1,45 puis × 1,60 (1 puis 2 foots retirés) ; au dernier bloc, × 1,65 puis × 2 ;
+  - par défaut, repos le jeudi avant un bloc et le lundi après (25 févr, 1er, 11 et 15 mars), puis tous les foots à partir du 22 mars ;
+  - le lendemain d'un bloc est toujours au repos.
+- **Bloc de Pâques :** le dernier bloc peut passer du vendredi-dimanche au **samedi-dimanche-lundi férié** (29 mars), sans jour à poser. Le lundi compte sur la semaine suivante.
+- **Intensité en spécifique :** tempo 2 × 20' dans la sortie du samedi en charge, 2 × 10' en allégée.
 
 **Semaine type (Paris mardi–mercredi).**
 - **Lundi et jeudi :** foot.
@@ -227,12 +234,13 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
 - **Objectif d'endurance de la semaine** (« X h d'endurance faites sur Y ») :
   - Y est l'**objectif fixé par le programme** pour la semaine ;
   - ajouter, déplacer ou supprimer des séances ne le change pas ;
-  - il ne bouge que lors d'un recalcul du programme ;
+  - il ne bouge que lors d'un recalcul du programme, ou quand je remplace un foot ou décale un bloc ;
   - même valeur partout : semaine, mois, bilan, image partagée.
 - **Évaluation en haut de chaque semaine :**
   - **suivi du programme** sur les 4 dernières semaines terminées : *En retard* (< 85 %), *Dans le plan*, *En avance* (> 110 %), avec le rythme réel ;
   - en retard → « Recalculer le programme » ; en avance → « Relever le pic à … et recalculer » ;
   - **ce qui ne colle plus** : séance un jour à Paris, autre chose qu'un foot le lundi ou le jeudi, foot manquant, intense à côté du foot, deux séances le même jour ;
+  - **ligne « Foot : lun → repos, jeu · modifier »** : ouvre le choix foot / vélo / repos de chaque jour et, si le lundi suivant est férié, les jours du bloc ;
   - « Replanifier la semaine » montre un aperçu avant/après, puis « Appliquer » (annulable). Les séances faites ou ajoutées à la main sont gardées.
 
 ## 8. Écrans et gestes
@@ -364,7 +372,7 @@ Principe : récompenser la **régularité et les bonnes décisions**, jamais le 
 - **Niveaux :**
   - points = minutes × effort perçu (RPE de l'activité, sinon de la séance, sinon par sport : gravel 4, course 5, natation 4, foot 7, enduro 6) ;
   - **plafonnés chaque semaine à la charge prévue**, +150 par semaine tenue ;
-  - paliers : Novice → Pèlerin (6 000) → Nomade (18 000) → Méhariste (33 000) → Ascète du désert (48 000) → **Finisher** (une sortie vélo pendant l'épreuve).
+  - paliers : Novice → Pèlerin (6 000) → Nomade (18 000) → Méhariste (33 000) → Ascète du désert (46 500) → **Finisher** (une sortie vélo pendant l'épreuve).
 - **Petits plaisirs :**
   - vibration, éclat discret et coche qui se dessine sur « Fait » ;
   - carte animée pour une semaine tenue ou un niveau atteint (fêtés une seule fois) ;

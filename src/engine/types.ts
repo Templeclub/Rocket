@@ -218,12 +218,18 @@ export interface AvailabilityException {
   label: string;
 }
 
+export type FootballOff = 'bike' | 'rest';
+
 export interface Availability {
   /** Clés 1 (lundi) à 7 (dimanche). */
   template: Record<number, DayAvailability>;
   /** Jours de foot (1 = lundi … 7 = dimanche) : obligatoires sauf à Paris. */
   footballDays: number[];
   footballMin: number;
+  /** Foots remplacés, date par date : vélo à la place, ou repos (jour laissé libre). Absent = je joue. */
+  footballOff?: Record<LocalDate, FootballOff>;
+  /** Longs week-ends décalés au samedi-dimanche-lundi (clé : lundi de la semaine du bloc), quand le lundi est férié. */
+  blockShift?: LocalDate[];
   /** Jours à Paris saisis pour une semaine (clé : lundi). Sinon : jours « Paris » de la semaine type. */
   parisByWeek: Record<LocalDate, LocalDate[]>;
   weekdayMorningStart: string;
@@ -267,6 +273,8 @@ export interface WeekPlan {
   kind: WeekKind;
   /** Cible en heures d'endurance (vélo, course, natation ; le foot est en plus). */
   targetHours: number;
+  /** Cible avant les choix de foot et de long week-end : permet de recalculer la cible quand ils changent. */
+  baseHours?: number;
   /** Plus longue sortie prévue (minutes). */
   longRideMin: number;
   notes: string[];

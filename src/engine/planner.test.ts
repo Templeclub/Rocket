@@ -79,10 +79,10 @@ describe('macro-plan jusqu’au Desertus', () => {
     }
   });
 
-  it('la plus longue sortie progresse d’au plus 45 min', () => {
+  it('la plus longue sortie progresse d’au plus 45 min, 2 h en spécifique (8 h maximum)', () => {
     let longest = 120;
     for (const w of plan.weeks) {
-      expect(w.longRideMin).toBeLessThanOrEqual(longest + 45);
+      expect(w.longRideMin).toBeLessThanOrEqual(w.phase === 'specific' ? Math.min(longest + 120, 480) : longest + 45);
       longest = Math.max(longest, w.longRideMin);
     }
   });
@@ -278,9 +278,9 @@ describe('plafond de volume (méthode v2)', () => {
 });
 
 describe('méthode v2 : volume suffisant pour le Desertus', () => {
-  it('le pic d’endurance atteint 8 h en janvier, les longs week-ends 10 h', () => {
+  it('le pic d’endurance atteint 8 h en janvier, les longs week-ends montent à 16 h', () => {
     expect(Math.max(...plan.weeks.filter((w) => w.kind === 'load').map((w) => w.targetHours))).toBe(8);
-    expect(plan.weeks.filter((w) => w.kind === 'block' && w.phase === 'specific').map((w) => w.targetHours).sort((a, b) => a - b)).toEqual([7, 10.25, 10.25]);
+    expect(plan.weeks.filter((w) => w.kind === 'block' && w.phase === 'specific').map((w) => w.targetHours).sort((a, b) => a - b)).toEqual([7, 11.5, 16]);
   });
   it('3 longs week-ends de 3 jours en spécifique', () => {
     expect(plan.weeks.filter((w) => w.kind === 'block' && w.phase === 'specific')).toHaveLength(3);
@@ -295,5 +295,51 @@ describe('méthode v2 : volume suffisant pour le Desertus', () => {
   });
   it('semaine allégée avant le voyage : du vélo quand même', () => {
     expect(sessionsOf('2027-02-01').some((s) => s.sport === 'gravel')).toBe(true);
+  });
+});
+
+describe('mars : foot remplacé, blocs plus longs, Pâques', () => {
+  const gen = (p: Partial<typeof settings.availability>) => {
+    const o = generatePlan({ startWeek: '2026-11-09', goal, settings: { ...settings, availability: { ...settings.availability, ...p } }, now: 0 });
+    return {
+      week: (w: string) => o.weeks.find((x) => x.weekStart === w)!,
+      on: (d: string) => o.sessions.filter((s) => s.date === d),
+      list: (w: string) => o.sessions.filter((s) => diffDays(s.date, w) >= 0 && diffDays(s.date, w) < 7),
+    };
+  };
+  const off = settings.availability.footballOff!;
+
+  it('par défaut : repos le jeudi avant un bloc et le lundi après, plus de foot à partir du 22 mars', () => {
+    const foot = plan.sessions.filter((s) => s.sport === 'football' && s.date >= '2027-02-22').map((s) => s.date);
+    expect(foot).toEqual(['2027-02-22', '2027-03-04', '2027-03-08', '2027-03-18']);
+    for (const d of Object.keys(off)) expect(plan.sessions.filter((s) => s.date === d)).toEqual([]);
+  });
+  it('la semaine après le bloc de reprise est une charge, puis bloc, allégée, bloc', () => {
+    expect(['2027-02-22', '2027-03-01', '2027-03-08', '2027-03-15', '2027-03-22', '2027-03-29'].map((w) => week(w).kind)).toEqual(['block', 'load', 'block', 'light', 'block', 'taper']);
+    expect(sessionsOf('2027-03-01').some((s) => /tempo/i.test(s.title))).toBe(true);
+    expect(sessionsOf('2027-03-15').some((s) => s.blocks.some((b) => /Tempo/.test(b.label)))).toBe(true);
+  });
+  it('répétition générale : sortie de 7 h ; foot gardé → les blocs restent à 10 h', () => {
+    expect(week('2027-03-22').longRideMin).toBe(420);
+    const kept = gen({ footballOff: {} });
+    expect([kept.week('2027-03-08').targetHours, kept.week('2027-03-22').targetHours]).toEqual([10.25, 10.25]);
+  });
+  it('vélo à la place du foot : s’ajoute à la semaine, la sortie longue n’est pas raccourcie', () => {
+    const g = gen({ footballOff: { ...off, '2027-03-08': 'bike' } });
+    expect(g.week('2027-03-08').targetHours).toBe(week('2027-03-08').targetHours + 1.5);
+    expect(g.week('2027-03-08').longRideMin).toBe(week('2027-03-08').longRideMin);
+    expect(g.on('2027-03-08')).toHaveLength(1);
+    expect(g.on('2027-03-08')[0]).toMatchObject({ sport: 'gravel', environment: 'indoor', targetDurationMin: 90 });
+  });
+  it('bloc décalé à Pâques : samedi, dimanche, lundi ; vendredi libre ; mêmes heures au total', () => {
+    const g = gen({ blockShift: ['2027-03-22'] });
+    expect(g.on('2027-03-26')).toEqual([]);
+    expect(['2027-03-27', '2027-03-28', '2027-03-29'].map((d) => g.on(d).map((s) => s.title))).toEqual([['Répétition générale J1'], ['Répétition générale J2'], ['Répétition générale J3']]);
+    expect(g.week('2027-03-22').targetHours + g.week('2027-03-29').targetHours).toBeCloseTo(week('2027-03-22').targetHours + week('2027-03-29').targetHours, 0);
+    const minutes = (l: PlannedSession[]) => l.filter((s) => s.sport === 'gravel').reduce((t, s) => t + s.targetDurationMin, 0);
+    expect(Math.abs(minutes([...g.list('2027-03-22'), ...g.on('2027-03-29')]) - minutes(sessionsOf('2027-03-22')))).toBeLessThanOrEqual(15);
+  });
+  it('pas de foot la semaine de l’objectif, déblocage le jeudi', () => {
+    expect(sessionsOf('2027-04-05').map((s) => s.date)).toEqual(['2027-04-08', '2027-04-09']);
   });
 });
