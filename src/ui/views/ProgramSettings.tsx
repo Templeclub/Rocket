@@ -77,7 +77,7 @@ export function ProgramSection() {
         {gen.busy ? 'Calcul…' : weeks.length ? `Recalculer à partir du ${labelShort(start)}` : 'Générer mon programme'}
       </button>
       <p className="text-xs text-muted">
-        Le recalcul part de ton rythme réel. Le réalisé et les semaines passées sont conservés ; les séances générées non faites sont remplacées.
+        Si ta dernière semaine de charge est faite à 75 % ou plus, le plan continue de monter. Sinon il se stabilise ou baisse. Le réalisé et les semaines passées sont conservés ; les séances générées non faites sont remplacées.
       </p>
     </Section>
   );

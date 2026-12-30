@@ -111,10 +111,10 @@ describe('suivi du programme', () => {
   it('début : rien à comparer', () => {
     expect(programProgress({ weekStart: '2026-11-09', today: '2026-11-09', weeks, activities: [], settings: defaultSettings() }).status).toBe('start');
   });
-  it('en retard sous 85 % du prévu', () => {
+  it('en retard sous 75 % du prévu', () => {
     const p = programProgress({ weekStart: '2026-11-23', today: '2026-11-23', weeks, activities: [a('2026-11-14', 1), a('2026-11-21', 1.5)], settings: defaultSettings() });
     expect(p.status).toBe('behind');
-    expect(p.ratio).toBeLessThan(0.85);
+    expect(p.ratio).toBeLessThan(0.75);
     expect(p.weeks).toHaveLength(2);
   });
   it('en avance au-dessus de 110 %', () => {

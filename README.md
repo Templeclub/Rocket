@@ -12,12 +12,12 @@ Mobile Android, une main, en français, données locales uniquement, fuseau Euro
 ### Le programme
 Au premier lancement, la vue Semaine propose **« Générer mon programme »** : 22 semaines du 9 novembre au 10 avril, avec phases, semaines allégées, congés de Noël, voyage de février et contenu détaillé de chaque séance. Tout reste modifiable (reporter, échanger, annuler, éditer).
 
-Paramètres → Programme : volume de départ, pic, et **« Recalculer à partir du … »** (repart du rythme réel ; le réalisé et les semaines passées sont conservés, les séances générées non faites sont remplacées). Paramètres → Disponibilités : minutes par jour, jours à Paris, jour du foot, congés, voyages et indisponibilités.
+Paramètres → Programme : volume de départ, pic, et **« Recalculer à partir du … »** (suit la règle d’adaptation : un plan suivi à 75 % ou plus ne change pas ; le réalisé et les semaines passées sont conservés, les séances générées non faites sont remplacées). Paramètres → Disponibilités : minutes par jour, jours à Paris, jour du foot, congés, voyages et indisponibilités.
 
 ### La confirmation de chaque semaine
 Du **samedi au dimanche**, un bandeau « Confirme ta semaine du … » apparaît (et le **lundi/mardi** si la semaine en cours n’est pas confirmée). Le bilan affiche :
 - la semaine écoulée : heures d’endurance faites sur l’**objectif du programme**, taux de réalisation, séances non faites ;
-- le **rythme réel** (4 dernières semaines normales) et le **plafond** qui en découle ;
+- le **rythme réel** (4 dernières semaines normales) et l’objectif de la semaine ;
 - des **propositions chiffrées** (le chiffre qui la justifie en gros, le seuil à côté), chacune acceptable ou ignorable ;
 - la semaine prévue, puis **« Confirmer la semaine »**.
 
@@ -37,7 +37,7 @@ Le bilan affiche aussi la semaine écoulée **par rapport à l’objectif** (obj
 
 **Récap de la semaine** : une seule ligne **Vélo** (extérieur et home-trainer additionnés, barre en deux couleurs avec le détail « dehors · home-trainer » dessous), puis course, natation, foot. Une sortie prévue dehors et faite sur Rouvy compte donc dans le même total.
 
-**Objectif d’endurance de la semaine** (« X h d’endurance faites sur Y ») : Y est l’objectif fixé par le programme pour la semaine. Ajouter, déplacer ou supprimer des séances ne le change pas ; il ne bouge que si le programme est recalculé (Paramètres → Programme, d’après le rythme réel des semaines passées).
+**Objectif d’endurance de la semaine** (« X h d’endurance faites sur Y ») : Y est l’objectif fixé par le programme pour la semaine. Ajouter, déplacer ou supprimer des séances ne le change pas ; il ne bouge que si le programme est recalculé (Paramètres → Programme, d’après la dernière semaine de charge) ou adapté depuis le bilan.
 
 ### Gestes rapides
 
@@ -67,8 +67,8 @@ Le **foot est obligatoire le lundi et le jeudi, sauf à Paris**, et prioritaire 
 
 ### Évaluation de la semaine (retard, avance, ajustements)
 En haut de chaque semaine en cours ou à venir :
-- **suivi du programme** : heures d’endurance faites / prévues sur les 4 dernières semaines terminées → *En retard* (< 85 %), *Dans le plan*, *En avance* (> 110 %), avec le rythme réel et ce qu’il permet cette semaine ;
-  - en retard → « Recalculer le programme » (repart du rythme réel, sans forcer) ;
+- **suivi du programme** : heures d’endurance faites / prévues sur les 4 dernières semaines terminées depuis la dernière adaptation → *Adapté*, *En retard* (< 75 %), *Dans le plan*, *En avance* (> 110 %) ;
+  - si la dernière semaine de charge est faite à moins de 75 % → « Adapter le programme » (annulable) ;
   - en avance → « Recalculer » ou « Relever le pic à … et recalculer » si ton rythme dépasse le pic ;
 - **ce qui ne colle plus** (séance un jour à Paris, autre chose qu’un foot un lundi ou jeudi, foot manquant, intense à côté du foot, deux séances le même jour), sur les séances recommandées comme confirmées → « Replanifier la semaine » : aperçu avant/après, puis « Appliquer » (annulable). Les séances faites et ajoutées à la main sont gardées ; une séance identique reste en place avec sa confirmation.
 
@@ -147,7 +147,7 @@ Deux affichages : **Séances** (un point par séance, plein si faite, rouge si n
 
 Semaine type (Paris mardi-mercredi) : lundi et jeudi foot, vendredi à la maison (course, ou home-trainer le soir quand le volume le demande), samedi sortie longue avec la séance structurée intégrée (clé, variante home-trainer), dimanche seconde sortie. Quand Paris tombe sur d’autres jours, les jours à la maison libérés reçoivent la séance structurée (home-trainer, mode ERG, le matin ou le soir) et la course ; la course ne va à Paris (2e jour) qu’en dernier recours. Les jours à la maison sans foot acceptent un home-trainer le soir jusqu’à 1h30.
 
-Volume **d’endurance** (vélo, course, natation ; le foot s’ajoute) — **méthode v2** : la tendance monte de 10 % par semaine (les semaines allégées sont un creux, pas un retour en arrière) jusqu’au pic de **8 h**, longs week-ends jusqu’à **~10 h**. Tant que la dernière semaine de charge est faite à 80 % ou plus, le plan continue ; sinon le plafond revient au rythme réel × 1,10. Sortie longue : +45 min par marche, environ 2h30 laissées au dimanche et à la semaine.
+Volume **d’endurance** (vélo, course, natation ; le foot s’ajoute) — **méthode v2** : la tendance monte de 10 % par semaine (les semaines allégées sont un creux, pas un retour en arrière) jusqu’au pic de **8 h**, longs week-ends jusqu’à **~10 h**. Dernière semaine de charge faite à 75 % ou plus : le plan continue ; de 50 à 75 % : il se stabilise ; en dessous : il baisse de 20 %. Sortie longue : +45 min par marche, environ 2h30 laissées au dimanche et à la semaine.
 
 > **Où en est la préparation.** Plan suivi à la lettre : 7 à 10 h de vélo par semaine de mi-janvier à fin mars, plus longue sortie ~4h45, 3 longs week-ends d’environ 10 h ; la jauge « Prêt pour le Desertus » finit vers 89 %. Ce qui manque encore : une sortie de 6 h et plus (à ajouter si tu poses une journée, idéalement une sortie test de 200 km début mars) et du dénivelé (1 500 m sur une sortie).
 
@@ -157,14 +157,14 @@ Volume **d’endurance** (vélo, course, natation ; le foot s’ajoute) — **m�
 |---|---|
 | R1 rythme réel sur 4 semaines (semaines allégées, voyage, affûtage et semaines exclues ignorées) | `review.ts` `realRhythm` |
 | R2 séance manquée : laisser tomber, ou déplacer si clé et semaine pas chargée ; jamais automatique | bilan |
-| R3 volume : le plan monte de 10 % par semaine tant que la dernière semaine de charge est faite à 80 % ; sinon ≤ rythme réel × 1,10 (× 1,30 en bloc) ; < 70 % deux semaines → baisser la cible | macro-plan + bilan |
+| R3 adaptation : dernière semaine de charge ≥ 75 % le plan monte, 50–75 % il se stabilise, < 50 % il baisse de 20 % ; un bloc ≤ 1,5 × la plus grosse semaine des 4 dernières | `adapt.ts` + bilan |
 | R4 1 à 2 séances clés, les optionnelles sacrifiées en premier | construction + bilan |
 | R5 semaine allégée −30 % toutes les 3 à 4 semaines | macro-plan |
 | R6 alerte extérieur / home-trainer / extérieur (montage 10 min) | bilan |
 | R7 pas d’intense la veille, le jour ou le lendemain du foot | construction + bilan |
 | R8 extérieur en semaine seulement entre l’aube et le crépuscule civils de Bordeaux (calcul local) | `sun.ts` |
 | R9 course ↔ natation : bascule manuelle en 1 tap (automatique avec la météo en phase 3) | variante |
-| R10 macro-phases ; réalisé en retard 2 semaines → le dire et proposer de recalculer | macro-plan + bilan |
+| R10 macro-phases ; niveau atteignable < 70 % du pic → proposer de revoir l’objectif | macro-plan + bilan |
 
 ## Développement
 
@@ -185,6 +185,8 @@ src/engine/        TypeScript pur, testé, sans React ni Dexie
   config.ts        toutes les valeurs numériques
   planner.ts       macro-plan (phases, types de semaine, volumes) + construction des semaines
   workouts.ts      séances paramétrées (HT ERG, extérieur FC/RPE, sortie longue, course, natation)
+  levels.ts        niveau de chaque semaine (équivalent semaine de charge)
+  adapt.ts         adaptation du programme, garde-fou des blocs, base de la sortie longue
   review.ts        rythme réel, plafond, recommandations chiffrées, semaine à confirmer
   evaluate.ts      signalements, suivi du programme (retard/avance), reconstruction d’une semaine
   milestone.ts     créneaux de la sortie de 6 h en mars (recommandé, possible, indisponible)
@@ -212,7 +214,7 @@ src/ui/            vues Semaine, Mois, Paramètres, fiche séance, bilan
 | Sujet | Décision |
 |---|---|
 | Volume | En heures d’**endurance** : 3h au départ, **pic 8h** (méthode v2), le foot s’ajoute. Home-trainer le soir possible les jours à la maison. |
-| Plafond | rythme réel × 1,10 ; semaine bloc × 1,30 (congés, ou vendredi posé en spécifique), au plus 1 toutes les 3 semaines, suivie d’une allégée. |
+| Bloc | niveau × 1,30 (congés, ou vendredi posé en spécifique, davantage si le foot est au repos), au plus 1,5 × ma plus grosse semaine récente, suivi d’une allégée. |
 | Home-trainer | Rouvy, montage 10 min. Export `.zwo`/`.mrc` : à faire (voir ci-dessous). |
 | Disponibilités | 7h30–8h30 en semaine ; Paris mardi-mercredi par défaut, réglable semaine par semaine (course seulement) ; **foot lundi et jeudi obligatoire sauf à Paris, prioritaire** ; week-end jusqu’à 6 h/jour ; pas de double séance. |
 | Recalcul | Les séances recommandées **et** confirmées qui ne collent plus sont signalées ; la replanification est proposée avec aperçu, jamais appliquée seule. |

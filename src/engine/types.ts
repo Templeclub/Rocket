@@ -275,6 +275,12 @@ export interface WeekPlan {
   targetHours: number;
   /** Cible avant les choix de foot et de long week-end : permet de recalculer la cible quand ils changent. */
   baseHours?: number;
+  /** Niveau : heures d'une semaine de charge à ce stade du programme (l'allégée et le bloc en découlent). */
+  level?: number;
+  /** Bloc raccourci par le garde-fou : heures maximales. */
+  capHours?: number;
+  /** Première semaine d'un programme adapté : le suivi repart d'ici. */
+  adapted?: boolean;
   /** Plus longue sortie prévue (minutes). */
   longRideMin: number;
   notes: string[];

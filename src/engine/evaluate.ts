@@ -4,12 +4,13 @@
 // - reconstruction d'une semaine en gardant le réalisé et les séances manuelles.
 
 import { CONFIG } from './config';
-import { diffDays, labelDay, weekDays } from './dates';
+import { addDays, diffDays, labelDay, weekDays } from './dates';
 import { buildWeek, dayException, footballSlots, parisDaysOf, parisRunDay, raceWeekOf } from './planner';
-import { isIntense, realRhythm, volumeCap, weekDone } from './review';
+import { adaptation, type Adaptation } from './adapt';
+import { isIntense, realRhythm, volumeCap } from './review';
 import { isEndurance } from './sports';
 import { isPending } from './status';
-import { inRange } from './stats';
+import { inRange, weekDone } from './stats';
 import type { Activity, AppSettings, Goal, LocalDate, Phase, PlannedSession, WeekPlan } from './types';
 import { formatHours } from './zones';
 
@@ -64,7 +65,7 @@ export function weekIssues(p: { weekStart: LocalDate; sessions: PlannedSession[]
   return issues;
 }
 
-export type ProgressStatus = 'start' | 'behind' | 'on-track' | 'ahead';
+export type ProgressStatus = 'start' | 'adapted' | 'behind' | 'on-track' | 'ahead';
 
 export interface Progress {
   status: ProgressStatus;
@@ -76,17 +77,21 @@ export interface Progress {
   /** Rythme réel (heures d'endurance) et cible qu'il permet. */
   rhythmH: number;
   allowedH: number;
+  /** Ce que propose la règle d'adaptation pour cette semaine (absent hors programme). */
+  adapt?: Adaptation;
   /** Cible actuelle de la semaine évaluée. */
   weekTargetH: number;
   text: string;
 }
 
 /** Suivi du programme : réalisé / prévu sur les dernières semaines terminées avant `weekStart`. */
-export function programProgress(p: { weekStart: LocalDate; today: LocalDate; weeks: WeekPlan[]; activities: Activity[]; settings: AppSettings }): Progress {
+export function programProgress(p: { weekStart: LocalDate; today: LocalDate; weeks: WeekPlan[]; activities: Activity[]; settings: AppSettings; sessions?: PlannedSession[] }): Progress {
   const C = CONFIG.progress;
   const plan = p.weeks.find((w) => w.weekStart === p.weekStart);
+  // Programme adapté : on se compare au nouvel objectif, plus à l'ancien.
+  const since = p.weeks.filter((w) => w.adapted && w.weekStart <= p.weekStart).map((w) => w.weekStart).sort().at(-1);
   const done = p.weeks
-    .filter((w) => w.weekStart < p.weekStart && diffDays(p.today, w.weekStart) >= 7 && !w.excluded && w.kind !== 'travel')
+    .filter((w) => (!since || w.weekStart >= since) && w.weekStart < p.weekStart && diffDays(p.today, w.weekStart) >= 7 && !w.excluded && w.kind !== 'travel')
     .sort((x, y) => y.weekStart.localeCompare(x.weekStart))
     .slice(0, C.weeks)
     .map((w) => ({ weekStart: w.weekStart, doneH: weekDone(p.activities, w.weekStart).hours, targetH: w.targetHours }));
@@ -94,10 +99,12 @@ export function programProgress(p: { weekStart: LocalDate; today: LocalDate; wee
   const targetH = done.reduce((s, w) => s + w.targetH, 0);
   const ratio = targetH > 0 ? doneH / targetH : 1;
   const rhythm = realRhythm({ before: p.weekStart, activities: p.activities, weeks: p.weeks, startHours: p.settings.volume.startWeeklyHours, planStart: CONFIG.planStart });
-  const allowedH = volumeCap({ before: p.weekStart, weeks: p.weeks, activities: p.activities, rhythmHours: rhythm.hours, plan }).cap;
+  const adapt = plan && adaptation({ week: plan, weeks: p.weeks, activities: p.activities, settings: p.settings, today: p.today, sessions: p.sessions });
+  const prevKind = p.weeks.find((w) => w.weekStart === addDays(p.weekStart, -7))?.kind;
+  const allowedH = adapt ? volumeCap({ adapt, plan, prevKind, rhythmHours: rhythm.hours }) : rhythm.hours * CONFIG.rules.weeklyVolumeCap;
   const weekTargetH = plan?.targetHours ?? 0;
   let status: ProgressStatus = 'on-track';
-  if (!done.length) status = 'start';
+  if (!done.length) status = since ? 'adapted' : 'start';
   else if (ratio < C.behindRatio) status = 'behind';
   else if (ratio > C.aheadRatio) status = 'ahead';
 
@@ -106,12 +113,16 @@ export function programProgress(p: { weekStart: LocalDate; today: LocalDate; wee
   const text =
     status === 'start'
       ? 'Début du programme : pas encore de semaine terminée à comparer.'
+      : status === 'adapted'
+        ? 'Programme adapté : on repart de ce nouvel objectif, +10 % par semaine quand tu le tiens.'
       : status === 'behind'
-        ? `En retard : ${formatHours(doneH)} faites sur ${formatHours(targetH)} prévues (${pct} %) sur ${n} semaine${n > 1 ? 's' : ''}. Ton rythme réel (${formatHours(rhythm.hours)}) permet ${formatHours(allowedH)} cette semaine.`
+        ? `En retard : ${formatHours(doneH)} faites sur ${formatHours(targetH)} prévues (${pct} %) sur ${n} semaine${n > 1 ? 's' : ''}. ${
+            adapt?.needed ? `Je propose ${formatHours(adapt.targetH)} cette semaine au lieu de ${formatHours(weekTargetH)}.` : 'Ta dernière semaine de charge tient la route : le plan continue.'
+          }`
         : status === 'ahead'
           ? `En avance : ${formatHours(doneH)} faites sur ${formatHours(targetH)} prévues (${pct} %). Ton rythme réel (${formatHours(rhythm.hours)}) permet ${formatHours(allowedH)} cette semaine.`
           : `Dans le plan : ${formatHours(doneH)} faites sur ${formatHours(targetH)} prévues (${pct} %) sur ${n} semaine${n > 1 ? 's' : ''}.`;
-  return { status, weeks: done, doneH, targetH, ratio, rhythmH: rhythm.hours, allowedH, weekTargetH, text };
+  return { status, weeks: done, doneH, targetH, ratio, rhythmH: rhythm.hours, allowedH, adapt, weekTargetH, text };
 }
 
 /**
@@ -126,6 +137,8 @@ export function rebuildWeek(p: {
   settings: AppSettings;
   goal: Goal;
   fromDate: LocalDate;
+  /** Plus longue sortie à prendre pour base (faite, ou prévue d'ici là). Absent : le plan. */
+  longestRideMin?: number;
   now?: number;
 }): { add: PlannedSession[]; remove: PlannedSession[] } {
   const inWeek = p.sessions.filter((s) => inRange(s.date, p.week.weekStart, 7));
@@ -153,7 +166,7 @@ export function rebuildWeek(p: {
     keptMin,
     prevWeek: [...prior].sort((x, y) => x.weekStart.localeCompare(y.weekStart)).at(-1),
     prevLastBlock: p.week.kind === 'taper',
-    longest: Math.max(CONFIG.startVolume.longestRideMin, ...prior.map((w) => w.longRideMin)),
+    longest: p.longestRideMin ?? Math.max(CONFIG.startVolume.longestRideMin, ...prior.map((w) => w.longRideMin)),
     intenseCount,
     specificCount,
     lastLoadBeforeTaper: lastLoad?.weekStart === p.week.weekStart && p.week.phase === 'specific',

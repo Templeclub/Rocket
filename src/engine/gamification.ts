@@ -4,7 +4,8 @@
 
 import { CONFIG } from './config';
 import { diffDays, labelWeek, startOfWeek } from './dates';
-import { realRhythm, weekDone } from './review';
+import { realRhythm } from './review';
+import { weekDone } from './stats';
 import { isEndurance } from './sports';
 import { isPending } from './status';
 import { inRange } from './stats';

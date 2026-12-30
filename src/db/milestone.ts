@@ -2,6 +2,7 @@
 
 import { CONFIG } from '../engine/config';
 import { addDays, startOfWeek, todayLocal } from '../engine/dates';
+import { longestRideMin } from '../engine/adapt';
 import { rebuildWeek } from '../engine/evaluate';
 import { newId } from '../engine/library';
 import { milestoneTitle } from '../engine/milestone';
@@ -33,15 +34,16 @@ async function snapshotWeeks(weekStarts: LocalDate[], d: AsceseDB): Promise<Undo
 
 /** Réajuste une semaine du programme autour des séances gardées (faites, manuelles, jalon). */
 async function reflowWeek(weekStart: LocalDate, today: LocalDate, d: AsceseDB): Promise<void> {
-  const [settings, goal, weeks, sessions] = await Promise.all([
+  const [settings, activities, goal, weeks, sessions] = await Promise.all([
     getSettings(d),
+    d.activities.toArray(),
     mainGoal(d),
     d.weeks.toArray(),
     d.sessions.where('date').between(weekStart, addDays(weekStart, 7), true, false).toArray(),
   ]);
   const week = weeks.find((w) => w.weekStart === weekStart);
   if (!week) return;
-  const r = rebuildWeek({ week, weeks, sessions, settings, goal, fromDate: today > weekStart ? today : weekStart });
+  const r = rebuildWeek({ week, weeks, sessions, settings, goal, fromDate: today > weekStart ? today : weekStart, longestRideMin: longestRideMin({ before: weekStart, today, weeks, activities }) });
   await d.sessions.bulkDelete(r.remove.map((s) => s.id));
   await d.sessions.bulkAdd(r.add);
 }
@@ -79,7 +81,7 @@ export async function placeLongRide(
     createdAt: prevSession?.createdAt ?? now,
     updatedAt: now,
   };
-  await d.transaction('rw', d.sessions, d.goals, d.weeks, d.settings, async () => {
+  await d.transaction('rw', [d.sessions, d.goals, d.weeks, d.settings, d.activities], async () => {
     // La sortie remplace les sorties vélo prévues ce jour-là.
     const sameDay = await d.sessions.where('date').equals(date).toArray();
     await d.sessions.bulkDelete(sameDay.filter((s) => s.id !== session.id && s.sport === 'gravel' && s.status !== 'done').map((s) => s.id));
@@ -107,7 +109,7 @@ export async function removeLongRide(opts: { today?: LocalDate } = {}, d: Ascese
   const s = g?.sessionId ? await d.sessions.get(g.sessionId) : undefined;
   const w = startOfWeek(s?.date ?? g?.date ?? today);
   const undo = await snapshotWeeks([w], d);
-  await d.transaction('rw', d.sessions, d.goals, d.weeks, d.settings, async () => {
+  await d.transaction('rw', [d.sessions, d.goals, d.weeks, d.settings, d.activities], async () => {
     if (s) await d.sessions.delete(s.id);
     await d.goals.delete(LONG_RIDE_ID);
     await reflowWeek(w, today, d);

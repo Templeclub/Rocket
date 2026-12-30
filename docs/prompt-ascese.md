@@ -86,6 +86,7 @@ Tu vas construire avec moi **Ascèse**, une application web progressive (PWA) pe
 
 ```
 src/engine/   règles pures et testées : config, planner (macro-plan + semaines), workouts (contenu des séances),
+              levels et adapt (niveau de chaque semaine, adaptation du programme, garde-fou des blocs),
               review (rythme réel, plafond, propositions), evaluate (signalements, retard/avance, replanification),
               milestone (sortie de 6 h), gamification, intervals (dédoublonnage), debrief (qualité d'une séance),
               weekly (bilan face à l'objectif), sun (aube/crépuscule sans API), status, stats, zones, dates, library, backup
@@ -116,7 +117,7 @@ netlify/tests/
   - durée, distance, D+, FC moyenne, **puissance moyenne**, RPE, notes, titre ;
   - identifiant externe ;
   - séance prévue rattachée.
-- **WeekPlan** (une par semaine) : phase, type (charge, allégée, bloc, voyage, affûtage, objectif), **objectif d'heures d'endurance**, confirmée, exclue du rythme réel.
+- **WeekPlan** (une par semaine) : phase, type (charge, allégée, bloc, voyage, affûtage, objectif), **objectif d'heures d'endurance**, **niveau** (ce que vaudrait une semaine de charge à ce stade), plafond éventuel d'un bloc, début d'un programme adapté, confirmée, exclue du rythme réel.
 - **Autres tables :**
   - **Templates** : bibliothèque de séances types ;
   - **Goal** : l'épreuve ;
@@ -130,7 +131,7 @@ netlify/tests/
 
 - **Déclenchement :** au premier lancement, un bouton **« Générer mon programme »** crée les 22 semaines avec le contenu détaillé de chaque séance. Tout reste modifiable.
 - **Recalcul :** Paramètres → Programme propose « Recalculer à partir du … ».
-  - Il repart du rythme réel.
+  - Il suit la règle d'adaptation (§ 6) : un plan suivi à 75 % ou plus ne change pas ; sinon il se stabilise ou baisse.
   - Le réalisé et les semaines passées sont conservés ; les séances générées non faites sont remplacées.
   - Les jalons sont gardés.
 
@@ -145,14 +146,15 @@ netlify/tests/
 
 **Volume, méthode v2.** Le volume s'exprime en heures d'**endurance** (vélo, course, natation), le foot s'ajoute en plus.
 - **Progression :** la tendance monte de **10 % par semaine** jusqu'au pic de 8 h. Une semaine allégée est un creux, pas un retour en arrière.
-- **Seuil de suivi :** tant que la dernière semaine de charge est faite à **80 %** ou plus, le plan continue. Sinon, le plafond revient au rythme réel × 1,10.
+- **Seuil de suivi :** la dernière semaine de charge décide de la suite (voir « Adaptation du programme », § 6).
+- **Objectif réalisable :** si moins de 85 % de l'objectif d'une semaine tient dans les jours disponibles (départ en voyage le 6 février), l'objectif devient ce qui est prévu (2 h au lieu de 5h30).
 - **Semaines types :**
   - **allégée** : −30 % toutes les 3 à 4 semaines ;
-  - **bloc** : ≤ rythme × 1,30 (voir « Foot remplacé » pour le spécifique), au plus une toutes les 3 semaines (une sur deux en spécifique), suivie d'une allégée, et seulement si la semaine d'avant est faite à 80 % ;
+  - **bloc** : niveau × 1,30 (voir « Foot remplacé » pour le spécifique), au plus une toutes les 3 semaines (une sur deux en spécifique), suivie d'une allégée, et **jamais plus de 1,5 × ma plus grosse semaine faite sur les 4 dernières** ;
   - **retour de voyage** : × 0,9 ;
   - **affûtage** : × 0,6 puis × 0,35.
 - **Sortie longue :**
-  - au plus la plus longue prévue jusque-là + 45 min ; en spécifique + 2 h, 8 h maximum ;
+  - au plus la plus longue **faite** ces 8 dernières semaines (ou prévue d'ici là) + 45 min ; en spécifique + 2 h, 8 h maximum ;
   - le samedi prend environ 55 % de la semaine et laisse ~2h30 au dimanche et à la semaine ;
   - le dimanche fait au plus 75 % du samedi ;
   - un bloc de 3 jours se répartit 28 / 44 / 28 %.
@@ -204,14 +206,23 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
 |---|---|
 | R1 | **Rythme réel** = moyenne des 4 dernières semaines « normales » (allégées, voyage, affûtage et semaines exclues ignorées), en remontant au plus 8 semaines |
 | R2 | Séance manquée : la laisser tomber, ou la déplacer si elle est clé et que la semaine n'est pas chargée. Jamais automatique |
-| R3 | Volume ≤ rythme réel × 1,10 (× 1,30 en bloc) sauf méthode v2 suivie. Sous 70 % deux semaines de suite → proposer de baisser la cible de 15 % |
+| R3 | La dernière semaine de charge décide : ≥ 75 % le plan monte, 50–75 % il se stabilise, < 50 % il baisse de 20 % (détail ci-dessous) |
 | R4 | 1 à 2 séances **clés** par semaine ; les optionnelles sont sacrifiées en premier |
 | R5 | Semaine allégée −30 % toutes les 3 à 4 semaines |
 | R6 | Alerte sur une séquence extérieur / home-trainer / extérieur en 3 jours (montage de 10 min) |
 | R7 | Pas d'intense la veille, le jour ou le lendemain du foot. Intense = RPE ≥ 7, ≥ 88 % FTP ou FC en zone 4 et plus |
 | R8 | Extérieur en semaine seulement entre l'aube et le crépuscule civils (soleil à −6°) de Bordeaux, calculés localement |
 | R9 | Course ↔ natation : bascule manuelle en 1 tap (automatique avec la météo plus tard) |
-| R10 | Macro-phases. Réalisé sous 80 % de la cible deux semaines de suite → le dire et proposer de recalculer |
+| R10 | Macro-phases. Niveau atteignable avant l'affûtage sous 70 % du pic → le dire et proposer de revoir l'objectif |
+
+**Adaptation du programme.** Le **niveau** est ce que vaudrait une semaine de charge ; l'allégée, le bloc et l'affûtage en découlent.
+- **Semaine jugée :** la dernière semaine de charge ou de bloc non exclue. Le dimanche, les séances encore prévues comptent comme faites. Sans aucune activité enregistrée depuis 8 semaines, le plan ne bouge pas.
+- **≥ 75 % :** le plan continue de monter de 10 % par semaine.
+- **50 à 75 % :** le niveau reste celui de la semaine jugée jusqu'à la prochaine semaine de charge.
+- **< 50 % :** le niveau baisse de 20 %, et au plus à 1,25 × ma meilleure semaine des 6 dernières si je suis loin du plan depuis longtemps. Plancher : 2 h.
+- **Nouvel objectif :** une adaptation acceptée réécrit tous les objectifs suivants. Le suivi repart de là, plus de comparaison avec l'ancien plan, et elle n'est pas proposée deux fois.
+- **Garde-fou des blocs :** au plus 1,5 × ma plus grosse semaine faite sur les 4 dernières, jamais moins qu'une semaine de charge à ce niveau. Seul ce bloc change.
+- **Jamais automatique :** toujours une proposition chiffrée, annulable.
 
 ## 7. La boucle de la semaine
 
@@ -221,7 +232,7 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
   - **séance ajoutée à la main** : confirmée d'office.
 - **Bilan de la semaine :** du **samedi au dimanche**, un bandeau « Confirme ta semaine du … » (et le lundi ou mardi si la semaine en cours n'est pas confirmée). Il affiche :
   - la semaine écoulée **par rapport à l'objectif** : heures d'endurance faites sur l'objectif du programme, verdict (*Objectif atteint* ≥ 95 %, *Presque* ≥ 80 %, *En dessous*), écart en minutes, vélo au global et autres disciplines (fait / prévu), sortie longue faite ou non face à celle prévue, semaine tenue ou non (§ 10), suivi du programme, taux de réalisation, séances non faites ;
-  - le rythme réel et le plafond qui en découle ;
+  - le rythme réel et l'objectif de la semaine ;
   - des **propositions chiffrées**, chacune acceptable ou ignorable, avec le chiffre qui la justifie en gros et le seuil à côté ;
   - **les jours à Paris** de la semaine à planifier (7 cases à cocher, annulable), avec « Réajuster la semaine » si des séances ne collent plus ;
   - la semaine prévue, puis **« Confirmer la semaine »**.
@@ -237,8 +248,8 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
   - il ne bouge que lors d'un recalcul du programme, ou quand je remplace un foot ou décale un bloc ;
   - même valeur partout : semaine, mois, bilan, image partagée.
 - **Évaluation en haut de chaque semaine :**
-  - **suivi du programme** sur les 4 dernières semaines terminées : *En retard* (< 85 %), *Dans le plan*, *En avance* (> 110 %), avec le rythme réel ;
-  - en retard → « Recalculer le programme » ; en avance → « Relever le pic à … et recalculer » ;
+  - **suivi du programme** sur les 4 dernières semaines terminées depuis la dernière adaptation : *Adapté* (nouvel objectif, rien à juger encore), *En retard* (< 75 %), *Dans le plan*, *En avance* (> 110 %) ;
+  - si la règle d'adaptation le demande → « Adapter le programme (x h cette semaine) », annulable ; en avance → « Relever le pic à … et recalculer » ;
   - **ce qui ne colle plus** : séance un jour à Paris, autre chose qu'un foot le lundi ou le jeudi, foot manquant, intense à côté du foot, deux séances le même jour ;
   - **ligne « Foot : lun → repos, jeu · modifier »** : ouvre le choix foot / vélo / repos de chaque jour et, si le lundi suivant est férié, les jours du bloc ;
   - « Replanifier la semaine » montre un aperçu avant/après, puis « Appliquer » (annulable). Les séances faites ou ajoutées à la main sont gardées.

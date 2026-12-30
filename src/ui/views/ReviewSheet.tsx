@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db } from '../../db/db';
-import { applyActions, confirmWeek, generateProgram, loadReview, loadWeekAnalysis, loadWeekEvaluation, setParisDays, setWeekExcluded, type Decision } from '../../db/program';
+import { applyActions, capBlock, confirmWeek, generateProgram, loadReview, loadWeekAnalysis, loadWeekEvaluation, setParisDays, setWeekExcluded, type Decision } from '../../db/program';
 import { addDays, cap, labelDay, labelWeek, labelWeekday, weekDays } from '../../engine/dates';
 import { KIND_LABEL, parisDaysOf, PHASE_LABEL, toggleParisDay } from '../../engine/planner';
 import type { ReviewItem, WeekReview } from '../../engine/review';
@@ -58,16 +58,22 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
   const choose = async (item: ReviewItem, index: number | null) => {
     if (index !== null) {
       const choice = item.choices[index];
-      const replan = choice.actions.find((a) => a.kind === 'replan');
-      if (replan && replan.kind === 'replan') {
-        if (!window.confirm('Recalculer le programme à partir de cette semaine avec ton rythme réel ? Les séances générées non faites seront remplacées.')) return;
-        setBusy(true);
-        await generateProgram({ fromWeek: replan.fromWeek, today });
-        setBusy(false);
-        toast('Programme recalculé');
-      } else {
-        const undo = await applyActions(choice.actions);
+      const action = choice.actions[0];
+      if (action?.kind === 'openGoal') {
+        nav.open({ kind: 'settings', section: 'goal' });
+        return;
+      }
+      setBusy(true);
+      try {
+        const undo =
+          action?.kind === 'replan'
+            ? (await generateProgram({ fromWeek: action.fromWeek, today })).undo
+            : action?.kind === 'capWeek'
+              ? await capBlock(action.weekStart, action.hours, today)
+              : await applyActions(choice.actions);
         toast(`${choice.label} ✓`, { label: 'Annuler', run: async () => (await undo(), setDecided((d) => { const n = { ...d }; delete n[item.id]; return n; })) });
+      } finally {
+        setBusy(false);
       }
     }
     setDecided((d) => ({ ...d, [item.id]: index }));
@@ -111,7 +117,7 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
             <span className="text-xl font-bold tabular-nums">{formatHours(r.rhythm.hours)}</span>
             <span className="text-muted">
               {' '}
-              / semaine · plafond {formatHours(r.cap)} (× {String(r.capFactor).replace('.', ',')})
+              / semaine{r.plan ? ` · objectif ${formatHours(r.plan.targetHours)}` : ''}
             </span>
           </div>
           <div className="text-xs text-muted">
