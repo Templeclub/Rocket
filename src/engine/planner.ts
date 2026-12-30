@@ -4,7 +4,9 @@
 
 import { CONFIG } from './config';
 import { addDays, diffDays, isoWeekday, startOfWeek, weekDays } from './dates';
+import { weekLevels } from './levels';
 import { newId } from './library';
+import { isEndurance } from './sports';
 import { daylight, fitsInDaylight, parseClock } from './sun';
 import type {
   AppSettings,
@@ -155,6 +157,7 @@ export function targetWithOptions(week: WeekPlan, prev: WeekPlan | undefined, a:
     const factors = isLast ? P.lastBlockFactor : P.specificBlockFactor;
     t = (t / R.blockWeekCap) * factors[Math.min(rest, factors.length - 1)];
   }
+  if (week.capHours !== undefined) t = Math.min(t, week.capHours);
   if (isShiftedBlock(week, a)) t *= 1 - P.blockShares[2];
   if (prev && isShiftedBlock(prev, a)) t += shiftedMondayHours(prev, a);
   t += bikeSwapHours(week, a);
@@ -184,8 +187,10 @@ const isLeaveBlockWeek = (w: LocalDate, a: Availability) => countDays(w, a, (k, 
 export interface PlanHistory {
   /** Semaines déjà planifiées avant la date de départ (pour reprendre le cycle). */
   weeks?: WeekPlan[];
-  /** Rythme réel connu (heures totales) des dernières semaines normales, la plus récente en dernier. */
-  rhythmHours?: number[];
+  /** Niveau de reprise (adaptation) : tenu jusqu'à la prochaine semaine de charge, puis +10 % par semaine. Absent : le plan continue. */
+  level?: number;
+  /** Garde-fou de la première semaine, si c'est un bloc. */
+  capHours?: number;
   /** Plus longue sortie récente (minutes). */
   longestRideMin?: number;
 }
@@ -198,6 +203,11 @@ export interface PlanInput {
   /** Séances gardées (faites, manuelles, jalons) : leurs jours sont occupés et leur durée est déduite du volume. */
   keep?: PlannedSession[];
   now?: number;
+}
+
+/** Niveau de la dernière semaine déjà prévue (0 sans passé). */
+function weekLevel(prior: WeekPlan[]): number {
+  return [...weekLevels(prior).values()].at(-1) ?? 0;
 }
 
 /** Phase, type et volume cible de chaque semaine, de la semaine de départ à celle de l'objectif. */
@@ -217,20 +227,18 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
   if (prior.length) {
     streak = 0;
     for (let i = prior.length - 1; i >= 0 && !REDUCED_KINDS.includes(prior[i].kind); i--) streak++;
+    // Aucune semaine réduite depuis le début du programme : on compte depuis la dernière allégée connue avant lui.
+    if (streak === prior.length) streak = Math.max(streak, diffDays(input.startWeek, R.lastLightWeek) / 7 - 1);
     const lb = [...prior].reverse().find((w) => w.kind === 'block');
     if (lb) lastBlockIdx = -diffDays(input.startWeek, lb.weekStart) / 7;
   } else {
     streak = Math.max(0, diffDays(input.startWeek, R.lastLightWeek) / 7 - 1);
   }
-  // Niveau de départ : rythme réel connu (régénération), sinon dernière charge prévue, sinon valeur de départ.
-  const real = input.history?.rhythmHours?.length
-    ? input.history.rhythmHours.slice(-R.rollingWeeks).reduce((t, x) => t + x, 0) / Math.min(R.rollingWeeks, input.history.rhythmHours.length)
-    : undefined;
-  const priorLoad = prior.filter((w) => w.kind === 'load').at(-1)?.targetHours;
+  // Niveau de départ : celui de l'adaptation, sinon celui des semaines déjà prévues, sinon la valeur de départ.
+  const adapted = input.history?.level;
+  let hold = adapted !== undefined;
   // Tendance : monte de 10 % chaque semaine (hors voyage), plafonnée au pic ; les semaines allégées sont un creux, pas un retour en arrière.
-  let level = real ?? (priorLoad ? priorLoad : settings.volume.startWeeklyHours);
-  if (!real && !priorLoad) level = settings.volume.startWeeklyHours / R.weeklyGrowth; // la 1re semaine vaut départ × 1,10
-  if (priorLoad && !real) level = priorLoad;
+  let level = adapted ?? (weekLevel(prior) || settings.volume.startWeeklyHours / R.weeklyGrowth); // sans passé, la 1re semaine vaut le départ
 
   const weeks: WeekPlan[] = [];
   for (let i = 0, w = input.startWeek; w <= raceWeek; i++, w = addDays(w, 7)) {
@@ -256,7 +264,8 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
       notes.push('Allégée une semaine plus tôt pour arriver frais sur le bloc des congés.');
     } else kind = 'load';
 
-    if (kind !== 'travel' && kind !== 'race' && kind !== 'taper') level = Math.min(level * R.weeklyGrowth, peak);
+    if (kind !== 'travel' && kind !== 'race' && kind !== 'taper') level = Math.min(hold ? level : level * R.weeklyGrowth, peak);
+    if (kind === 'load' || kind === 'block') hold = false;
     let target: number;
     switch (kind) {
       case 'load':
@@ -297,7 +306,9 @@ export function macroPlan(input: PlanInput): WeekPlan[] {
     } else streak = 0;
     beforePrevKind = prevKind;
     prevKind = kind;
-    const plan: WeekPlan = { weekStart: w, phase, kind, targetHours: Math.floor(target * 4 + 1e-9) / 4, baseHours: target, longRideMin: 0, notes, generatedAt: now, version: CONFIG.planVersion };
+    const plan: WeekPlan = { weekStart: w, phase, kind, targetHours: Math.floor(target * 4 + 1e-9) / 4, baseHours: target, level, longRideMin: 0, notes, generatedAt: now, version: CONFIG.planVersion };
+    if (i === 0 && adapted !== undefined) plan.adapted = true;
+    if (i === 0 && kind === 'block' && input.history?.capHours !== undefined) plan.capHours = input.history.capHours;
     plan.targetHours = targetWithOptions(plan, weeks.at(-1) ?? prior.at(-1), a, raceWeek);
     weeks.push(plan);
   }
@@ -512,6 +523,12 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
       });
     });
     rest -= rides.reduce((t, r) => t + r.min, 0);
+    // Restes d'arrondi : rendus aux jours autour de la grande journée, pour que le bloc fasse bien son objectif.
+    for (const r of rides.filter((x) => x.min < topMin)) {
+      if (rest < P.roundMin || r.min + P.roundMin > topMin) continue;
+      r.min += P.roundMin;
+      rest -= P.roundMin;
+    }
   } else if (!sat && sun && !block) {
     // Samedi déjà pris (sortie posée à la main) : le dimanche reste une sortie d'endurance modérée.
     const m = Math.min(round(rest * 0.6), longCap);
@@ -602,7 +619,7 @@ export function buildWeek(week: WeekPlan, ctx: BuildCtx): PlannedSession[] {
     add(c, r.day, trainerVariant(r.min, prio));
     ctx.longest = Math.max(ctx.longest, r.min);
   }
-  return finish(out, week);
+  return finish(out, week, ctx.keptMin, bikeSwapHours(week, a));
 }
 
 const LIGHT_TEMPO: RideEfforts = { label: 'Tempo', n: 2, each: 10, rec: 5, hrZone: 3, rpe: 6 };
@@ -627,10 +644,18 @@ function rideEfforts(phase: Phase, taper: boolean, index: number): RideEfforts {
   return l[index % l.length];
 }
 
-function finish(sessions: PlannedSession[], week: WeekPlan): PlannedSession[] {
+function finish(sessions: PlannedSession[], week: WeekPlan, keptMin = 0, swapH = 0): PlannedSession[] {
   if (week.kind === 'race' || week.kind === 'travel') {
     const endurance = sessions.filter((x) => x.sport !== 'football' && x.sport !== 'enduro');
     week.targetHours = Math.round((endurance.reduce((s, x) => s + x.targetDurationMin, 0) / 60) * 4) / 4;
+  }
+  // Moins de jours disponibles que prévu (départ en voyage…) : l'objectif devient ce qui tient dans la semaine.
+  if (week.kind === 'light' || week.kind === 'load') {
+    const planned = (keptMin + sessions.filter((x) => isEndurance(x.sport)).reduce((t, x) => t + x.targetDurationMin, 0)) / 60;
+    if (planned < week.targetHours * P.reachableRatio) {
+      week.targetHours = Math.floor(planned * 4 + 1e-9) / 4;
+      week.baseHours = Math.max(0, week.targetHours - swapH);
+    }
   }
   week.longRideMin = Math.max(0, ...sessions.filter((s) => s.sport === 'gravel').map((s) => s.targetDurationMin));
   return sessions.sort((x, y) => x.date.localeCompare(y.date));
@@ -659,7 +684,7 @@ export function generatePlan(input: PlanInput): PlanOutput {
   const ctx: BuildCtx = {
     settings: input.settings,
     goal: input.goal,
-    longest: Math.max(input.history?.longestRideMin ?? CONFIG.startVolume.longestRideMin, ...prior.map((w) => w.longRideMin)),
+    longest: input.history?.longestRideMin ?? Math.max(CONFIG.startVolume.longestRideMin, ...prior.map((w) => w.longRideMin)),
     intenseCount,
     specificCount,
     lastLoadBeforeTaper: false,

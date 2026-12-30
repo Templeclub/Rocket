@@ -2,10 +2,14 @@
 
 import { CONFIG } from '../engine/config';
 import { weekAnalysis, type WeekAnalysis } from '../engine/weekly';
-import { addDays, diffDays, startOfWeek } from '../engine/dates';
+import { addDays, startOfWeek, weekDays } from '../engine/dates';
+import { weekLevels } from '../engine/levels';
+import { isEndurance } from '../engine/sports';
+import { inRange } from '../engine/stats';
 import { newId } from '../engine/library';
-import { defaultStartWeek, generatePlan, notesWithOptions, raceWeekOf, targetWithOptions, type FootballMode } from '../engine/planner';
-import { buildReview, realRhythm, type ReviewAction, type ReviewItem, type WeekReview } from '../engine/review';
+import { dayException, defaultStartWeek, generatePlan, notesWithOptions, raceWeekOf, targetWithOptions, type FootballMode } from '../engine/planner';
+import { adaptation, longestRideMin } from '../engine/adapt';
+import { buildReview, type ReviewAction, type ReviewItem, type WeekReview } from '../engine/review';
 import { isPending } from '../engine/status';
 import { programProgress, rebuildWeek, weekIssues, type Issue, type Progress } from '../engine/evaluate';
 import type { Goal, LocalDate, PlannedSession, Recommendation, WeekPlan } from '../engine/types';
@@ -24,6 +28,7 @@ export interface GenerateResult {
   weeks: number;
   sessions: number;
   removedManual: number;
+  undo: Undo;
 }
 
 /**
@@ -33,22 +38,17 @@ export interface GenerateResult {
  * - les séances manuelles sont gardées, sauf si `removeManual`.
  */
 export async function generateProgram(
-  opts: { fromWeek?: LocalDate; today: LocalDate; removeManual?: boolean; /** Garder le niveau prévu au lieu de repartir du rythme réel. */ keepLevel?: boolean },
+  opts: { fromWeek?: LocalDate; today: LocalDate; removeManual?: boolean; /** Garder le niveau prévu sans juger les dernières semaines. */ keepLevel?: boolean },
   d: AsceseDB = db,
 ): Promise<GenerateResult> {
   const fromWeek = opts.fromWeek ?? defaultStartWeek(opts.today);
   const [settings, goal, allWeeks, activities] = await Promise.all([getSettings(d), mainGoal(d), d.weeks.toArray(), d.activities.toArray()]);
   const prior = allWeeks.filter((w) => w.weekStart < fromWeek);
 
-  // Reprise : rythme réel si des activités existent, sinon valeur de départ.
-  const hasData = !opts.keepLevel && activities.some((a) => diffDays(fromWeek, a.date) > 0 && diffDays(fromWeek, a.date) <= 56);
-  const rhythm = hasData
-    ? realRhythm({ before: fromWeek, activities, weeks: allWeeks, startHours: settings.volume.startWeeklyHours, planStart: CONFIG.planStart })
-    : null;
-  const longest = Math.max(
-    0,
-    ...activities.filter((a) => a.sport === 'gravel' && diffDays(fromWeek, a.date) > 0 && diffDays(fromWeek, a.date) <= 28).map((a) => a.durationSec / 60),
-  );
+  // Reprise : le plan continue, se stabilise ou baisse selon la dernière semaine de charge.
+  const around = await d.sessions.where('date').between(addDays(fromWeek, -7), fromWeek, true, false).toArray();
+  const week = allWeeks.find((w) => w.weekStart === fromWeek);
+  const adapt = !opts.keepLevel && week ? adaptation({ week, weeks: allWeeks, activities, settings, today: opts.today, sessions: around }) : undefined;
   // Les jours déjà passés de la semaine de départ ne sont pas touchés.
   const from = opts.today > fromWeek ? opts.today : fromWeek;
   const existing = await d.sessions.where('date').aboveOrEqual(fromWeek).toArray();
@@ -62,12 +62,20 @@ export async function generateProgram(
     keep,
     history: {
       weeks: prior,
-      rhythmHours: rhythm ? rhythm.weeks.map((w) => w.hours).reverse() : undefined,
-      longestRideMin: longest || undefined,
+      level: adapt?.needed ? adapt.level : undefined,
+      capHours: adapt?.capped ? adapt.blockMaxH : undefined,
+      longestRideMin: longestRideMin({ before: fromWeek, today: opts.today, weeks: prior, activities }),
     },
   });
 
   let removedManual = 0;
+  const undo: Undo = () =>
+    d.transaction('rw', d.sessions, d.weeks, async () => {
+      await d.sessions.where('date').aboveOrEqual(fromWeek).delete();
+      await d.sessions.bulkPut(existing);
+      await d.weeks.where('weekStart').aboveOrEqual(fromWeek).delete();
+      await d.weeks.bulkPut(allWeeks.filter((w) => w.weekStart >= fromWeek));
+    });
   const newSessions = out.sessions.filter((s) => s.date >= from);
   await d.transaction('rw', d.sessions, d.weeks, async () => {
     const future = await d.sessions.where('date').aboveOrEqual(from).toArray();
@@ -78,7 +86,7 @@ export async function generateProgram(
     await d.weeks.bulkPut(out.weeks);
     await d.sessions.bulkAdd(newSessions);
   });
-  return { weeks: out.weeks.length, sessions: newSessions.length, removedManual };
+  return { weeks: out.weeks.length, sessions: newSessions.length, removedManual, undo };
 }
 
 /**
@@ -122,7 +130,7 @@ export async function applyActions(actions: ReviewAction[], d: AsceseDB = db): P
   const now = Date.now();
   await d.transaction('rw', d.sessions, async () => {
     for (const a of actions) {
-      if (a.kind === 'replan') continue;
+      if (!('sessionId' in a)) continue;
       const s = await d.sessions.get(a.sessionId);
       if (!s) continue;
       if (a.kind === 'cancel' && isPending(s)) await d.sessions.put({ ...s, status: 'cancelled', updatedAt: now });
@@ -285,7 +293,7 @@ export async function setFootball(date: LocalDate, mode: FootballMode, d: Ascese
 /** Décale (ou remet) le long week-end au samedi-dimanche-lundi férié : les deux semaines sont réajustées. */
 export async function setBlockShift(weekStart: LocalDate, on: boolean, today: LocalDate, d: AsceseDB = db): Promise<Undo> {
   const undo = await snapshotOptions(weekStart, d);
-  await d.transaction('rw', d.settings, d.goals, d.weeks, d.sessions, async () => {
+  await d.transaction('rw', [d.settings, d.goals, d.weeks, d.sessions, d.activities], async () => {
     const s = await getSettings(d);
     const others = (s.availability.blockShift ?? []).filter((w) => w !== weekStart);
     await d.settings.put({ ...s, availability: { ...s.availability, blockShift: on ? [...others, weekStart] : others } });
@@ -295,6 +303,39 @@ export async function setBlockShift(weekStart: LocalDate, on: boolean, today: Lo
     }
   });
   return undo;
+}
+
+/** Raccourcit un bloc au garde-fou et réajuste ses séances. */
+export async function capBlock(weekStart: LocalDate, hours: number, today: LocalDate, d: AsceseDB = db): Promise<Undo> {
+  const undo = await snapshotOptions(weekStart, d);
+  await d.transaction('rw', [d.settings, d.goals, d.weeks, d.sessions, d.activities], async () => {
+    await d.weeks.update(weekStart, { capHours: hours });
+    await refreshTargets(weekStart, d);
+    for (const w of [weekStart, addDays(weekStart, 7)]) {
+      if (await d.weeks.get(w)) await applyReplanWeek(await previewReplanWeek(w, today, d), d);
+    }
+  });
+  return undo;
+}
+
+/**
+ * Semaines entamées par un voyage dont l'objectif dépassait ce qui tient dans les jours restants (ex. 1er février) :
+ * l'objectif devient ce qui est prévu. Les séances ne bougent pas.
+ */
+export async function repairUnreachableTargets(today: LocalDate, d: AsceseDB = db): Promise<void> {
+  const { availability: a } = await getSettings(d);
+  const weeks = await d.weeks.where('weekStart').above(today).toArray();
+  for (const w of weeks) {
+    if (w.kind !== 'light' && w.kind !== 'load') continue;
+    if (!weekDays(w.weekStart).some((x) => ['runOnly', 'unavailable'].includes(dayException(x, a) ?? ''))) continue;
+    // Séances annulées comprises : seul compte ce que le programme avait pu placer.
+    const list = (await d.sessions.toArray()).filter((s) => inRange(s.originalDate ?? s.date, w.weekStart, 7) && isEndurance(s.sport));
+    const planned = list.reduce((t, s) => t + s.targetDurationMin, 0) / 60;
+    if (!planned || planned >= w.targetHours * CONFIG.plan.reachableRatio) continue;
+    const level = w.level ?? weekLevels(await d.weeks.toArray()).get(w.weekStart);
+    const hours = Math.floor(planned * 4 + 1e-9) / 4;
+    await d.weeks.put({ ...w, targetHours: hours, baseHours: hours, level });
+  }
 }
 
 export interface WeekEvaluation {
@@ -311,10 +352,11 @@ export async function loadWeekEvaluation(weekStart: LocalDate, today: LocalDate,
     d.activities.where('date').between(addDays(weekStart, -7 * 9), weekStart, true, false).toArray(),
   ]);
   const plan = weeks.find((w) => w.weekStart === weekStart);
+  const around = await d.sessions.where('date').between(addDays(weekStart, -7), weekStart, true, false).toArray();
   return {
     plan,
     issues: weekIssues({ weekStart, sessions, settings, today, plan }),
-    progress: programProgress({ weekStart, today, weeks, activities, settings }),
+    progress: programProgress({ weekStart, today, weeks, activities, settings, sessions: around }),
   };
 }
 
@@ -326,22 +368,33 @@ export async function previewReplanWeek(weekStart: LocalDate, today: LocalDate, 
     d.weeks.toArray(),
     d.sessions.where('date').between(weekStart, addDays(weekStart, 7), true, false).toArray(),
   ]);
+  const activities = await d.activities.toArray();
   const week = weeks.find((w) => w.weekStart === weekStart);
   if (!week) throw new Error('Cette semaine ne fait pas partie du programme.');
   const fromDate = today > weekStart ? today : weekStart;
-  return rebuildWeek({ week, weeks, sessions, settings, goal, fromDate });
+  return rebuildWeek({ week, weeks, sessions, settings, goal, fromDate, longestRideMin: longestRideMin({ before: weekStart, today, weeks, activities }) });
 }
 
 /** Applique la replanification proposée ; renvoie l'annulation. */
 export async function applyReplanWeek(plan: { add: PlannedSession[]; remove: PlannedSession[] }, d: AsceseDB = db): Promise<Undo> {
-  await d.transaction('rw', d.sessions, async () => {
+  const first = plan.add[0] ?? plan.remove[0];
+  // La plus longue sortie prévue suit les séances (affichée dans le bilan, base de progression de la suivante).
+  const syncLongest = async () => {
+    if (!first) return;
+    const w = startOfWeek(first.date);
+    const list = await d.sessions.where('date').between(w, addDays(w, 7), true, false).toArray();
+    await d.weeks.update(w, { longRideMin: Math.max(0, ...list.filter((s) => s.sport === 'gravel' && s.status !== 'cancelled').map((s) => s.targetDurationMin)) });
+  };
+  await d.transaction('rw', d.sessions, d.weeks, async () => {
     await d.sessions.bulkDelete(plan.remove.map((s) => s.id));
     await d.sessions.bulkAdd(plan.add);
+    await syncLongest();
   });
   return async () => {
-    await d.transaction('rw', d.sessions, async () => {
+    await d.transaction('rw', d.sessions, d.weeks, async () => {
       await d.sessions.bulkDelete(plan.add.map((s) => s.id));
       await d.sessions.bulkPut(plan.remove);
+      await syncLongest();
     });
   };
 }

@@ -107,3 +107,9 @@ export function summaryRows(sum: WeekSummary): SummaryRow[] {
   ];
   return rows.filter((r) => r.plannedH > 0 || r.doneH > 0);
 }
+
+export function weekDone(activities: Activity[], weekStart: LocalDate): { hours: number; sessions: number } {
+  // Rythme réel en heures d'endurance : le foot et l'enduro comptent dans la charge, pas dans le volume.
+  const list = activities.filter((a) => inRange(a.date, weekStart, 7) && isEndurance(a.sport));
+  return { hours: list.reduce((s, a) => s + a.durationSec / 3600, 0), sessions: list.length };
+}

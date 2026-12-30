@@ -67,17 +67,10 @@ export const CONFIG = {
     blockWeekEveryWeeksSpecific: 2,
     /** Progression : la tendance monte de 10 % par semaine (les semaines allégées n'interrompent pas la tendance). */
     weeklyGrowth: 1.1,
-    /** Le plan continue de monter tant que la dernière semaine de charge est faite à au moins ce ratio. */
-    followRatio: 0.8,
     /** Nombre minimal de jours de semaine en congé pour faire d'une semaine une semaine bloc. */
     blockWeekMinLeaveDays: 3,
     /** Sortie la plus longue ≤ plus longue des 4 dernières semaines + N minutes. */
     longestRideIncreaseMin: 45,
-    /** R3 : proposer de baisser la cible si taux de réalisation < seuil pendant N semaines. */
-    lowCompletionThreshold: 0.7,
-    lowCompletionWeeks: 2,
-    /** R3 : baisse proposée de la cible dans ce cas. */
-    lowCompletionReduction: 0.15,
     /** Écart minimal (h) pour proposer une baisse ou une hausse de volume. */
     volumeToleranceH: 0.25,
     raiseMinGapH: 0.5,
@@ -110,9 +103,28 @@ export const CONFIG = {
     weatherMinTempC: 0,
     /** Heure de contrôle de la météo la veille. */
     weatherCheckHour: 20,
-    /** R10 : le réalisé est « en retard » s'il est sous ce ratio de la cible pendant N semaines. */
-    behindRatio: 0.8,
-    behindWeeks: 2,
+  },
+
+  /** Adaptation du programme, d'après la dernière semaine de charge (réalisé / prévu). */
+  adapt: {
+    /** À partir de ce ratio, le plan continue de monter. */
+    followRatio: 0.75,
+    /** À partir de ce ratio, le niveau se stabilise ; en dessous, il baisse. */
+    holdRatio: 0.5,
+    /** Niveau après une semaine de charge perdue. */
+    reduceFactor: 0.8,
+    /** Baisse : jamais plus que ce facteur au-dessus de ma meilleure semaine des N dernières. */
+    groundFactor: 1.25,
+    groundWeeks: 6,
+    /** Niveau plancher (h d'endurance par semaine). */
+    minLevelH: 2,
+    /** Écart de niveau (h) en dessous duquel on ne propose rien. */
+    toleranceH: 0.25,
+    /** Garde-fou : un bloc ne dépasse pas ce facteur × ma plus grosse semaine faite sur les N dernières. */
+    blockMaxRatio: 1.5,
+    blockLookbackWeeks: 4,
+    /** Niveau atteignable avant l'affûtage sous cette part du pic : proposer de revoir l'objectif. */
+    goalRiskRatio: 0.7,
   },
 
   /** Motivation : jauge de préparation, semaines tenues, niveaux. Récompense la régularité, jamais le surplus. */
@@ -184,8 +196,8 @@ export const CONFIG = {
   progress: {
     /** Semaines terminées prises en compte. */
     weeks: 4,
-    /** Réalisé / prévu sous ce ratio : en retard. */
-    behindRatio: 0.85,
+    /** Réalisé / prévu sous ce ratio : en retard (même seuil que l'adaptation). */
+    behindRatio: 0.75,
     /** Réalisé / prévu au-dessus de ce ratio : en avance. */
     aheadRatio: 1.1,
   },
@@ -216,6 +228,8 @@ export const CONFIG = {
     keyWeekdayMin: 60,
     /** Footing du jour à Paris (minutes), avant / à partir du développement. */
     parisRunMin: [30, 40],
+    /** Objectif ramené à ce qui tient dans la semaine quand moins de cette part peut être placée (départ en voyage…). */
+    reachableRatio: 0.85,
     /** Endurance optionnelle de semaine (minutes). */
     optionalWeekdayMin: 45,
     /** Séance de semaine : durée minimale utile (minutes). */

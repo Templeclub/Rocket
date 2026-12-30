@@ -100,7 +100,7 @@ describe('base locale', () => {
   });
 });
 
-import { applyActions, confirmWeek, generateProgram, loadReview, setBlockShift, setFootball, switchVariant, upgradeProgram } from './program';
+import { applyActions, capBlock, confirmWeek, generateProgram, loadReview, repairUnreachableTargets, setBlockShift, setFootball, switchVariant, upgradeProgram } from './program';
 
 describe('programme', () => {
   it('génère le programme jusqu’au Desertus à partir du 9 novembre', async () => {
@@ -394,5 +394,51 @@ describe('passage au programme de mars (méthode v3)', () => {
     expect((await d.sessions.where('date').aboveOrEqual('2027-02-15').sortBy('date')).map((s) => `${s.date} ${s.title} ${s.targetDurationMin}`)).toEqual(freshS);
     expect((await d.weeks.where('weekStart').aboveOrEqual('2027-02-15').toArray()).map((w) => w.targetHours)).toEqual(fresh.map((w) => w.targetHours));
     expect((await d.weeks.where('weekStart').aboveOrEqual('2026-12-28').toArray()).every((w) => w.version === 3)).toBe(true);
+  });
+});
+
+describe('adaptation du programme', () => {
+  const log = (date: string, h: number) => d.activities.add({ id: 'x' + date, source: 'manual', sport: 'gravel', environment: 'outdoor', date, durationSec: h * 3600 });
+  const state = async () => ({ s: await d.sessions.orderBy('id').toArray(), w: await d.weeks.orderBy('weekStart').toArray() });
+  beforeEach(() => generateProgram({ today: '2026-11-06' }, d).then(() => undefined));
+
+  it('recalculer un plan suivi ne change rien ; un plan non suivi repart plus bas, annulable', async () => {
+    const targets = async () => (await d.weeks.orderBy('weekStart').toArray()).map((w) => w.targetHours);
+    const before = await targets();
+    await log('2026-11-14', 3);
+    await generateProgram({ fromWeek: '2026-11-16', today: '2026-11-16' }, d);
+    expect(await targets()).toEqual(before);
+
+    await d.activities.clear();
+    await log('2026-11-14', 1);
+    const saved = await state();
+    const r = await generateProgram({ fromWeek: '2026-11-16', today: '2026-11-16' }, d);
+    expect((await d.weeks.get('2026-11-16'))).toMatchObject({ adapted: true, kind: 'load' });
+    expect((await d.weeks.get('2026-11-16'))!.targetHours).toBeLessThan(3);
+    expect((await loadReview('2026-11-16', '2026-11-16', d)).items.some((i) => i.type === 'adapt')).toBe(false);
+    await r.undo();
+    expect(await state()).toEqual(saved);
+  });
+
+  it('bloc ramené au garde-fou : objectif, séances et sortie longue suivent ; annulable', async () => {
+    const saved = await state();
+    const undo = await capBlock('2027-03-08', 9, '2027-03-08', d);
+    const week = await d.sessions.where('date').between('2027-03-08', '2027-03-15', true, false).toArray();
+    const rides = week.filter((s) => s.sport === 'gravel').map((s) => s.targetDurationMin);
+    expect(rides.reduce((t, m) => t + m, 0) / 60).toBe(9);
+    expect(await d.weeks.get('2027-03-08')).toMatchObject({ targetHours: 9, longRideMin: Math.max(...rides) });
+    await undo();
+    expect(await state()).toEqual(saved);
+  });
+
+  it('semaine du 1er février déjà sur le téléphone : objectif corrigé, séances intactes, une seule fois', async () => {
+    await d.weeks.update('2027-02-01', { targetHours: 5.5, baseHours: undefined, level: undefined });
+    const { s } = await state();
+    await repairUnreachableTargets('2026-12-30', d);
+    expect((await d.weeks.get('2027-02-01'))!.targetHours).toBe(2);
+    const after = await state();
+    expect(after.s).toEqual(s);
+    await repairUnreachableTargets('2026-12-30', d);
+    expect(await state()).toEqual(after);
   });
 });

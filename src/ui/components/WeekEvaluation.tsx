@@ -79,6 +79,7 @@ export function WeekStrip({ weekStart, sessions, onDay }: { weekStart: LocalDate
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   start: { label: 'Début', cls: 'bg-raised text-muted' },
+  adapted: { label: 'Adapté', cls: 'bg-accent-soft text-accent' },
   behind: { label: 'En retard', cls: 'bg-danger/15 text-danger' },
   'on-track': { label: 'Dans le plan', cls: 'bg-ok/15 text-ok' },
   ahead: { label: 'En avance', cls: 'bg-accent-soft text-accent' },
@@ -111,13 +112,13 @@ export function WeekEvaluationCard({ weekStart, sessions, evaluation }: { weekSt
   const replanProgram = async (raise?: number) => {
     const msg = raise
       ? `Relever le pic à ${formatHours(raise)} et recalculer le programme à partir de cette semaine ?`
-      : 'Recalculer le programme à partir de cette semaine avec ton rythme réel ? Les séances générées non faites (recommandées ou confirmées) seront remplacées.';
+      : 'Adapter le programme à partir de cette semaine ? Les séances proposées non faites (recommandées ou confirmées) seront remplacées.';
     if (!window.confirm(msg)) return;
     setBusy(true);
     try {
-      if (raise) await raisePeakAndReplan(raise, weekStart, today);
-      else await generateProgram({ fromWeek: weekStart, today });
-      toast('Programme recalculé');
+      const r = raise ? await raisePeakAndReplan(raise, weekStart, today) : await generateProgram({ fromWeek: weekStart, today });
+      if (raise) toast('Programme recalculé');
+      else toast('Programme adapté', { label: 'Annuler', run: r.undo });
     } finally {
       setBusy(false);
     }
@@ -154,19 +155,23 @@ export function WeekEvaluationCard({ weekStart, sessions, evaluation }: { weekSt
         <div className="rounded-xl bg-raised/70 p-2.5 space-y-2">
           <div className="flex items-center gap-2">
             <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
-            {prog.status !== 'start' && <span className="font-display font-semibold tabular-nums">{Math.round(prog.ratio * 100)} %</span>}
-            <span className="text-xs text-muted">du prévu réalisé</span>
+            {prog.weeks.length > 0 && (
+              <>
+                <span className="font-display font-semibold tabular-nums">{Math.round(prog.ratio * 100)} %</span>
+                <span className="text-xs text-muted">du prévu réalisé</span>
+              </>
+            )}
           </div>
           <p className="text-[13px] leading-snug">{prog.text}</p>
-          {(prog.status === 'behind' || prog.status === 'ahead') && (
+          {(prog.adapt?.needed || prog.status === 'ahead') && (
             <button
               disabled={busy}
-              onClick={() => replanProgram(prog.status === 'ahead' && raiseTo > peak ? raiseTo : undefined)}
+              onClick={() => replanProgram(!prog.adapt?.needed && raiseTo > peak ? raiseTo : undefined)}
               className="h-9 px-3 rounded-lg bg-ink text-bg text-sm font-medium flex items-center gap-1.5"
             >
               <IconRefresh className="w-4 h-4" />
-              {prog.status === 'behind'
-                ? `Recalculer le programme (${formatHours(prog.allowedH)} cette semaine)`
+              {prog.adapt?.needed
+                ? `Adapter le programme (${formatHours(prog.adapt.targetH)} cette semaine)`
                 : raiseTo > peak
                   ? `Relever le pic à ${formatHours(raiseTo)} et recalculer`
                   : 'Recalculer le programme'}

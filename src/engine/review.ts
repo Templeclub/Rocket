@@ -2,12 +2,13 @@
 // Module pur : il propose des actions, l'interface les applique seulement si je les accepte.
 
 import { CONFIG } from './config';
-import { addDays, diffDays, isoWeekday, labelDay, weekDays } from './dates';
+import { addDays, diffDays, isoWeekday, labelDay, labelWeek, weekDays } from './dates';
+import { adaptation, projectedLevel, type Adaptation } from './adapt';
 import { dayException, footballDaysOf, parisDaysOf, REDUCED_KINDS } from './planner';
 import { isEndurance } from './sports';
 import { isPending } from './status';
-import { inRange, summarize, type WeekSummary } from './stats';
-import type { Activity, AppSettings, Justification, LocalDate, PlannedSession, WeekPlan } from './types';
+import { inRange, summarize, weekDone, type WeekSummary } from './stats';
+import type { Activity, AppSettings, Justification, LocalDate, PlannedSession, WeekKind, WeekPlan } from './types';
 import { formatDuration, formatHours } from './zones';
 
 const R = CONFIG.rules;
@@ -24,12 +25,6 @@ export interface Rhythm {
   hours: number;
   sessions: number;
   weeks: RhythmWeek[];
-}
-
-export function weekDone(activities: Activity[], weekStart: LocalDate): { hours: number; sessions: number } {
-  // Rythme réel en heures d'endurance : le foot et l'enduro comptent dans la charge, pas dans le volume.
-  const list = activities.filter((a) => inRange(a.date, weekStart, 7) && isEndurance(a.sport));
-  return { hours: list.reduce((s, a) => s + a.durationSec / 3600, 0), sessions: list.length };
 }
 
 /**
@@ -70,7 +65,12 @@ export type ReviewAction =
   | { kind: 'cancel'; sessionId: string }
   | { kind: 'move'; sessionId: string; date: LocalDate }
   | { kind: 'setDuration'; sessionId: string; minutes: number }
-  | { kind: 'replan'; fromWeek: LocalDate };
+  /** Adapte tous les objectifs à partir de cette semaine. */
+  | { kind: 'replan'; fromWeek: LocalDate }
+  /** Raccourcit un bloc au garde-fou. */
+  | { kind: 'capWeek'; weekStart: LocalDate; hours: number }
+  /** Ouvre l'objectif dans les paramètres. */
+  | { kind: 'openGoal' };
 
 export interface ReviewChoice {
   label: string;
@@ -79,7 +79,7 @@ export interface ReviewChoice {
 
 export interface ReviewItem {
   id: string;
-  type: 'missed-key' | 'missed-optional' | 'reduce-volume' | 'raise-volume' | 'low-completion' | 'football-intensity' | 'trainer-sequence' | 'behind';
+  type: 'adapt' | 'block-cap' | 'goal-risk' | 'missed-key' | 'missed-optional' | 'reduce-volume' | 'raise-volume' | 'football-intensity' | 'trainer-sequence';
   text: string;
   justification: Justification;
   choices: ReviewChoice[];
@@ -92,7 +92,7 @@ export interface WeekReview {
   previous: WeekSummary;
   previousMissed: PlannedSession[];
   rhythm: Rhythm;
-  capFactor: number;
+  adapt?: Adaptation;
   cap: number;
   plannedHours: number;
   targetSessions: PlannedSession[];
@@ -100,22 +100,15 @@ export interface WeekReview {
 }
 
 /**
- * Plafond de volume (R3, méthode v2) : tant que je suis le plan (dernière semaine de charge faite à 80 % ou plus),
- * le plan peut continuer de monter jusqu'à sa cible ; sinon, retour au rythme réel × 1,10 (× 1,30 en bloc).
+ * Heures permises cette semaine : l'objectif après adaptation s'il y a quelque chose à adapter ; sinon le plan,
+ * ou un peu plus si mon rythme réel est déjà au-dessus (jamais juste après un voyage, ni au-delà du garde-fou d'un bloc).
  */
-export function volumeCap(p: { before: LocalDate; weeks: WeekPlan[]; activities: Activity[]; rhythmHours: number; plan?: WeekPlan }): {
-  cap: number;
-  following: boolean;
-  lastRatio: number | null;
-} {
-  const factor = p.plan?.kind === 'block' ? R.blockWeekCap : R.weeklyVolumeCap;
-  const last = [...p.weeks]
-    .filter((w) => w.weekStart < p.before && (w.kind === 'load' || w.kind === 'block') && !w.excluded)
-    .sort((a, b) => b.weekStart.localeCompare(a.weekStart))[0];
-  const lastRatio = last && last.targetHours > 0 ? weekDone(p.activities, last.weekStart).hours / last.targetHours : null;
-  const following = lastRatio === null || lastRatio >= R.followRatio;
-  const base = p.rhythmHours * factor;
-  return { cap: following ? Math.max(base, p.plan?.targetHours ?? 0) : base, following, lastRatio };
+export function volumeCap(p: { adapt: Adaptation; plan?: WeekPlan; prevKind?: WeekKind; rhythmHours: number }): number {
+  const { adapt, plan } = p;
+  if (!plan) return p.rhythmHours * R.weeklyVolumeCap;
+  if (adapt.needed || adapt.capped || adapt.decision !== 'continue' || p.prevKind === 'travel') return adapt.targetH;
+  const room = p.rhythmHours * (plan.kind === 'block' ? R.blockWeekCap : R.weeklyVolumeCap);
+  return Math.max(plan.targetHours, Math.min(room, adapt.blockMaxH ?? room));
 }
 
 /** Séance intense (R7) : RPE élevé, bloc au-dessus du sweet spot ou en zone 4+. */
@@ -208,23 +201,62 @@ export function buildReview(p: {
     startHours: settings.volume.startWeeklyHours,
     planStart: p.planStart ?? CONFIG.planStart,
   });
-  const capFactor = plan?.kind === 'block' ? R.blockWeekCap : R.weeklyVolumeCap;
-  const vc = volumeCap({ before: targetWeek, weeks: p.weeks, activities: p.activities, rhythmHours: rhythm.hours, plan });
-  const cap = vc.cap;
+  const adapt = plan && adaptation({ week: plan, weeks: p.weeks, activities: p.activities, settings, today, sessions: p.sessions });
+  const cap = adapt ? volumeCap({ adapt, plan, prevKind: p.weeks.find((w) => w.weekStart === previousWeek)?.kind, rhythmHours: rhythm.hours }) : rhythm.hours * R.weeklyVolumeCap;
   const plannedHours = hours(target);
   const items: ReviewItem[] = [];
 
+  // R3 : la dernière semaine de charge décide de la suite. Tout le programme repart de l'objectif accepté.
+  if (plan && adapt?.needed && adapt.last) {
+    const { last } = adapt;
+    const pct = Math.round(last.ratio * 100);
+    items.push({
+      id: `adapt:${targetWeek}`,
+      type: 'adapt',
+      text: `Ta dernière semaine de charge (${labelWeek(last.weekStart)}) est ${last.upcomingH ? 'bien partie pour finir' : 'faite'} à ${pct} %${
+        last.upcomingH ? `, en comptant ${h(last.upcomingH)} encore prévues` : ''
+      }. Je propose de ${adapt.decision === 'hold' ? 'stabiliser le niveau' : 'baisser le niveau'} : ${h(adapt.targetH)} cette semaine au lieu de ${h(plan.targetHours)}, puis +10 % par semaine quand tu tiens l’objectif. Les séances proposées à venir sont recalculées, les faites et celles ajoutées à la main restent.`,
+      justification: { metric: 'dernière semaine de charge', value: pct, threshold: Math.round(CONFIG.adapt.followRatio * 100), unit: '%' },
+      choices: [{ label: 'Adapter le programme', actions: [{ kind: 'replan', fromWeek: targetWeek }] }],
+    });
+  } else if (plan && adapt?.capped) {
+    items.push({
+      id: `block-cap:${targetWeek}`,
+      type: 'block-cap',
+      text: `Ce bloc prévoit ${h(plan.targetHours)}, trop par rapport à ce que tu as fait ces ${CONFIG.adapt.blockLookbackWeeks} dernières semaines. Je propose de le ramener à ${h(adapt.targetH)} : au plus ${String(CONFIG.adapt.blockMaxRatio).replace('.', ',')} fois ta plus grosse semaine récente.`,
+      justification: { metric: 'bloc prévu', value: plan.targetHours, threshold: adapt.targetH, unit: 'h' },
+      choices: [{ label: `Bloc à ${h(adapt.targetH)}`, actions: [{ kind: 'capWeek', weekStart: targetWeek, hours: adapt.targetH }] }],
+    });
+  }
+
+  // Le niveau atteignable avant l'affûtage est trop loin du pic : le dire, plutôt que d'alléger en silence.
+  if (plan && adapt && (adapt.last || adapt.needed) && plan.kind !== 'taper' && plan.kind !== 'race') {
+    const peak = settings.volume.peakWeeklyHours;
+    const reach = projectedLevel(plan, adapt.level, p.weeks, adapt.decision !== 'continue', peak);
+    if (reach < peak * CONFIG.adapt.goalRiskRatio) {
+      items.push({
+        id: `goal-risk:${targetWeek}`,
+        type: 'goal-risk',
+        text: `À ce rythme, tu arriverais avant l’affûtage à ${h(reach)} d’endurance par semaine au lieu de ${h(peak)}. Le temps manque pour bien préparer l’épreuve telle quelle : revois ton objectif (nombre de jours, allure) ou libère des créneaux.`,
+        justification: { metric: 'niveau atteignable', value: reach, threshold: peak * CONFIG.adapt.goalRiskRatio, unit: 'h' },
+        choices: [{ label: 'Revoir mon objectif', actions: [{ kind: 'openGoal' }] }],
+      });
+    }
+  }
+
   // R2 : séances manquées, jamais rattrapées automatiquement.
   const loaded = plannedHours > cap + R.volumeToleranceH;
+  // Semaine à alléger ou qui vient de l'être : on n'y rajoute pas la séance manquée.
+  const lowered = !!(adapt?.needed || plan?.adapted);
   for (const s of previousMissed.filter((x) => x.priority === 'key')) {
     const choices: ReviewChoice[] = [{ label: 'Laisser tomber', actions: [{ kind: 'cancel', sessionId: s.id }] }];
-    const d = loaded ? null : freeDay(s, targetWeek, target, settings, today);
+    const d = loaded || lowered ? null : freeDay(s, targetWeek, target, settings, today);
     if (d) choices.push({ label: `Déplacer au ${labelDay(d)}`, actions: [{ kind: 'move', sessionId: s.id, date: d }] });
     items.push({
       id: `missed:${s.id}`,
       type: 'missed-key',
       text: `Séance clé non faite : « ${s.title} » (${labelDay(s.date)}). ${
-        d ? 'La semaine qui vient n’est pas chargée : tu peux la déplacer ou la laisser tomber.' : loaded ? 'La semaine qui vient est déjà chargée : je propose de la laisser tomber.' : 'Aucun créneau libre compatible : je propose de la laisser tomber.'
+        d ? 'La semaine qui vient n’est pas chargée : tu peux la déplacer ou la laisser tomber.' : lowered ? 'Le programme repart plus doucement : je propose de la laisser tomber.' : loaded ? 'La semaine qui vient est déjà chargée : je propose de la laisser tomber.' : 'Aucun créneau libre compatible : je propose de la laisser tomber.'
       }`,
       justification: { metric: 'volume prévu la semaine suivante', value: plannedHours, threshold: cap, unit: 'h' },
       choices,
@@ -241,21 +273,19 @@ export function buildReview(p: {
     });
   }
 
-  // R3 : plafond de volume.
-  if (loaded) {
+  // Plus de séances posées que l'objectif (ajouts à la main) : proposer d'alléger cette semaine seulement.
+  if (loaded && !adapt?.needed && !adapt?.capped) {
     const r = reduceTo(cap, target);
     if (r.actions.length) {
       items.push({
         id: `reduce:${targetWeek}`,
         type: 'reduce-volume',
-        text: `Volume prévu ${h(plannedHours)} au-dessus du plafond ${h(cap)} : ${
-          vc.lastRatio !== null ? `ta dernière semaine de charge est faite à ${Math.round(vc.lastRatio * 100)} % (moins de ${Math.round(R.followRatio * 100)} %), ` : ''
-        }on revient au rythme réel ${h(rhythm.hours)} × ${String(capFactor).replace('.', ',')}. Je propose de ${r.names.join(', puis ')} : ${h(r.after)}.`,
+        text: `${h(plannedHours)} prévues, au-dessus des ${h(cap)} de la semaine. Je propose de ${r.names.join(', puis ')} : ${h(r.after)}.`,
         justification: { metric: 'volume prévu', value: plannedHours, threshold: cap, unit: 'h' },
         choices: [{ label: 'Alléger la semaine', actions: r.actions }],
       });
     }
-  } else if (plan && (plan.kind === 'load' || plan.kind === 'block') && cap - plannedHours >= R.raiseMinGapH) {
+  } else if (!loaded && plan && (plan.kind === 'load' || plan.kind === 'block') && cap - plannedHours >= R.raiseMinGapH) {
     // Le pic n'est relevé que si le rythme réel le permet.
     const longest = target.filter((s) => isPending(s) && s.priority === 'key' && isBike(s) && s.environment === 'outdoor').sort((a, b) => b.targetDurationMin - a.targetDurationMin)[0];
     const recentLongest = Math.max(
@@ -274,24 +304,6 @@ export function buildReview(p: {
           choices: [{ label: `Allonger de ${add} min`, actions: [{ kind: 'setDuration', sessionId: longest.id, minutes: longest.targetDurationMin + add }] }],
         });
       }
-    }
-  }
-
-  // R3 bis : taux de réalisation bas deux semaines de suite.
-  const rates = Array.from({ length: R.lowCompletionWeeks }, (_, k) => {
-    const w = addDays(targetWeek, -7 * (k + 1));
-    return summarize(inWeek(w), p.activities, w).completionRate;
-  });
-  if (rates.every((r) => r !== null && r < R.lowCompletionThreshold)) {
-    const r = reduceTo(plannedHours * (1 - R.lowCompletionReduction), target);
-    if (r.actions.length) {
-      items.push({
-        id: `low:${targetWeek}`,
-        type: 'low-completion',
-        text: `Taux de réalisation sous ${Math.round(R.lowCompletionThreshold * 100)} % deux semaines de suite (${rates.map((x) => `${Math.round(x! * 100)} %`).join(', ')}). Je propose de baisser la cible de ${Math.round(R.lowCompletionReduction * 100)} % : ${r.names.join(', ')}.`,
-        justification: { metric: 'taux de réalisation', value: Math.round(rates[0]! * 100), threshold: Math.round(R.lowCompletionThreshold * 100), unit: '%' },
-        choices: [{ label: 'Baisser la cible', actions: r.actions }],
-      });
     }
   }
 
@@ -330,26 +342,7 @@ export function buildReview(p: {
     }
   }
 
-  // R10 : réalisé en retard sur le plan → le dire, proposer de recalculer (et de raccourcir le spécifique).
-  const counted = rhythm.weeks.filter((w) => !w.assumed).slice(0, R.behindWeeks);
-  const behind = counted.length === R.behindWeeks && counted.every((w) => {
-    const pw = p.weeks.find((x) => x.weekStart === w.weekStart);
-    return pw && w.hours < pw.targetHours * R.behindRatio;
-  });
-  if (behind) {
-    const ratio = counted.reduce((s, w) => s + w.hours, 0) / counted.reduce((s, w) => s + (p.weeks.find((x) => x.weekStart === w.weekStart)?.targetHours ?? 0), 0);
-    items.push({
-      id: `behind:${targetWeek}`,
-      type: 'behind',
-      text: `Ton réalisé est en retard sur le plan depuis ${R.behindWeeks} semaines (${Math.round(ratio * 100)} % des heures prévues). Je propose de recalculer le programme à partir de ton rythme réel${
-        plan?.phase === 'specific' || plan?.phase === 'development' ? ' plutôt que de forcer : le spécifique sera raccourci' : ''
-      }.`,
-      justification: { metric: 'réalisé / prévu', value: Math.round(ratio * 100), threshold: Math.round(R.behindRatio * 100), unit: '%' },
-      choices: [{ label: 'Recalculer le programme', actions: [{ kind: 'replan', fromWeek: targetWeek }] }],
-    });
-  }
-
-  return { targetWeek, previousWeek, plan, previous, previousMissed, rhythm, capFactor, cap, plannedHours, targetSessions: target, items };
+  return { targetWeek, previousWeek, plan, previous, previousMissed, rhythm, adapt, cap, plannedHours, targetSessions: target, items };
 }
 
 /** Semaine à confirmer : la suivante à partir du samedi, sinon la semaine en cours (lundi, mardi) si elle ne l'est pas. */

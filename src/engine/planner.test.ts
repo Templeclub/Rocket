@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultGoals } from './activity';
 import { addDays, diffDays, isoWeekday } from './dates';
 import { defaultStartWeek, generatePlan, macroPlan } from './planner';
-import { buildReview, isIntense, realRhythm, volumeCap, weekToConfirm } from './review';
+import { buildReview, isIntense, realRhythm, weekToConfirm } from './review';
 import { summarize } from './stats';
 import { daylight } from './sun';
 import type { Activity, PlannedSession, WeekPlan } from './types';
@@ -65,7 +65,6 @@ describe('macro-plan jusqu’au Desertus', () => {
   it('les heures d’endurance prévues collent à la cible (± 30 min), le foot en plus', () => {
     for (const w of plan.weeks) {
       const sum = summarize(sessionsOf(w.weekStart), [], w.weekStart);
-      if (w.weekStart === '2027-02-01') continue; // week-end à l’étranger
       expect(Math.abs(sum.endurance.plannedH - w.targetHours)).toBeLessThanOrEqual(0.5);
     }
   });
@@ -163,9 +162,13 @@ describe('règles de construction des semaines', () => {
 
   it('régénération en cours de route : reprend le cycle et la progression', () => {
     const prior = plan.weeks.filter((w) => w.weekStart < '2027-01-11');
-    const re = macroPlan({ startWeek: '2027-01-11', goal, settings, history: { weeks: prior, rhythmHours: [4, 4, 4, 4] }, now: 0 });
+    const re = macroPlan({ startWeek: '2027-01-11', goal, settings, history: { weeks: prior, level: 4 }, now: 0 });
     expect(re[0].kind).toBe('load');
-    expect(re[0].targetHours).toBe(4.25);
+    expect(re[0]).toMatchObject({ targetHours: 4, adapted: true });
+    expect(re[1].targetHours).toBe(4.25);
+    // Sans adaptation, on retrouve exactement le plan : recalculer ne pénalise pas.
+    const same = generatePlan({ startWeek: '2027-01-11', goal, settings, history: { weeks: prior }, now: 0 });
+    expect(same.weeks.map((w) => [w.kind, w.targetHours])).toEqual(plan.weeks.filter((w) => w.weekStart >= '2027-01-11').map((w) => [w.kind, w.targetHours]));
     expect(re.at(-1)!.kind).toBe('race');
   });
 });
@@ -209,20 +212,23 @@ describe('bilan et recommandations', () => {
   const base = { weeks: plan.weeks, settings, planStart: '2026-11-09' };
   const w2 = '2026-11-16';
 
-  it('plafond = rythme réel × 1,10 ; au-dessus → alléger en sacrifiant d’abord les optionnelles', () => {
-    // Semaine 1 très peu faite : 1h au lieu de 3h15
+  it('dernière semaine de charge à 33 % → adapter tout le programme, objectif plus bas', () => {
     const acts = [act('2026-11-14', 1)];
-    const sessions: PlannedSession[] = plan.sessions.map((s) => (s.date < w2 ? { ...s, status: s.date === '2026-11-14' ? 'done' : s.status } : s));
-    const r = buildReview({ ...base, targetWeek: w2, today: '2026-11-15', sessions, activities: acts });
-    expect(r.cap).toBeCloseTo(((3 * 3 + 1) / 4) * 1.1);
+    const sessions: PlannedSession[] = plan.sessions.map((s) => (s.date < w2 ? { ...s, status: s.date === '2026-11-14' ? 'done' : 'cancelled' } : s));
+    const r = buildReview({ ...base, targetWeek: w2, today: '2026-11-16', sessions, activities: acts });
+    expect(r.items[0]).toMatchObject({ type: 'adapt', justification: { value: 33, threshold: 75, unit: '%' } });
+    expect(r.items[0].choices[0].actions).toEqual([{ kind: 'replan', fromWeek: w2 }]);
+    expect(r.cap).toBe(r.adapt!.targetH);
+    expect(r.cap).toBeLessThan(week(w2).targetHours);
+    expect(r.items.some((i) => i.type === 'reduce-volume')).toBe(false);
+  });
+
+  it('séances ajoutées à la main au-delà de l’objectif → alléger en sacrifiant d’abord les optionnelles, pas le foot', () => {
+    const acts = [act('2026-11-14', 3)];
+    const extra: PlannedSession = { ...plan.sessions.find((s) => s.date === '2026-11-14')!, id: 'x', date: '2026-11-22', targetDurationMin: 120, priority: 'optional', origin: 'manual' };
+    const r = buildReview({ ...base, targetWeek: w2, today: '2026-11-16', sessions: [...plan.sessions, extra], activities: acts });
     const reduce = r.items.find((i) => i.type === 'reduce-volume')!;
-    expect(reduce).toBeDefined();
-    expect(reduce.justification).toMatchObject({ metric: 'volume prévu', unit: 'h' });
-    const first = reduce.choices[0].actions[0];
-    expect(first.kind).toBe('cancel');
-    const cancelled = sessions.find((s) => first.kind === 'cancel' && s.id === first.sessionId)!;
-    expect(cancelled.priority).toBe('optional');
-    expect(cancelled.sport).not.toBe('football');
+    expect(reduce.choices[0].actions[0]).toEqual({ kind: 'cancel', sessionId: 'x' });
   });
 
   it('séance clé manquée : laisser tomber ou déplacer si la semaine suivante n’est pas chargée, jamais automatiquement', () => {
@@ -232,14 +238,6 @@ describe('bilan et recommandations', () => {
     expect(missed).toBeDefined();
     expect(missed!.choices[0].label).toBe('Laisser tomber');
     expect(r.previousMissed.every((s) => s.status === 'planned')).toBe(true);
-  });
-
-  it('deux semaines sous 70 % → proposer de baisser la cible', () => {
-    const w3 = '2026-11-30';
-    const r = buildReview({ ...base, targetWeek: w3, today: '2026-11-29', sessions: plan.sessions, activities: [] });
-    expect(r.items.some((i) => i.type === 'low-completion')).toBe(true);
-    const low = r.items.find((i) => i.type === 'low-completion')!;
-    expect(low.justification.unit).toBe('%');
   });
 
   it('R7 : séance intense la veille du foot → signalée avec une proposition', () => {
@@ -260,23 +258,6 @@ describe('bilan et recommandations', () => {
   });
 });
 
-describe('plafond de volume (méthode v2)', () => {
-  it('plan suivi (≥ 80 %) : le plan peut monter jusqu’à sa cible', () => {
-    const w2 = plan.weeks[1];
-    const acts = [act('2026-11-14', plan.weeks[0].targetHours)];
-    const c = volumeCap({ before: w2.weekStart, weeks: plan.weeks, activities: acts, rhythmHours: 3, plan: w2 });
-    expect(c.following).toBe(true);
-    expect(c.cap).toBe(Math.max(3 * 1.1, w2.targetHours));
-  });
-  it('plan non suivi (< 80 %) : retour au rythme réel × 1,10', () => {
-    const w2 = plan.weeks[1];
-    const acts = [act('2026-11-14', plan.weeks[0].targetHours * 0.5)];
-    const c = volumeCap({ before: w2.weekStart, weeks: plan.weeks, activities: acts, rhythmHours: 2, plan: w2 });
-    expect(c.following).toBe(false);
-    expect(c.cap).toBeCloseTo(2.2);
-  });
-});
-
 describe('méthode v2 : volume suffisant pour le Desertus', () => {
   it('le pic d’endurance atteint 8 h en janvier, les longs week-ends montent à 16 h', () => {
     expect(Math.max(...plan.weeks.filter((w) => w.kind === 'load').map((w) => w.targetHours))).toBe(8);
@@ -293,7 +274,8 @@ describe('méthode v2 : volume suffisant pour le Desertus', () => {
     expect(foot.some((d) => d >= '2026-12-24' && d <= '2027-01-01')).toBe(false);
     expect(foot).not.toContain('2027-04-08');
   });
-  it('semaine allégée avant le voyage : du vélo quand même', () => {
+  it('semaine allégée avant le voyage : du vélo quand même, objectif ramené à ce qui tient', () => {
+    expect(week('2027-02-01').targetHours).toBe(2);
     expect(sessionsOf('2027-02-01').some((s) => s.sport === 'gravel')).toBe(true);
   });
 });
@@ -318,6 +300,12 @@ describe('mars : foot remplacé, blocs plus longs, Pâques', () => {
     expect(['2027-02-22', '2027-03-01', '2027-03-08', '2027-03-15', '2027-03-22', '2027-03-29'].map((w) => week(w).kind)).toEqual(['block', 'load', 'block', 'light', 'block', 'taper']);
     expect(sessionsOf('2027-03-01').some((s) => /tempo/i.test(s.title))).toBe(true);
     expect(sessionsOf('2027-03-15').some((s) => s.blocks.some((b) => /Tempo/.test(b.label)))).toBe(true);
+  });
+  it('un bloc fait bien son objectif : les arrondis vont aux jours autour de la grande journée', () => {
+    for (const w of plan.weeks.filter((x) => x.kind === 'block')) {
+      const min = sessionsOf(w.weekStart).filter((s) => s.sport !== 'football').reduce((t, s) => t + s.targetDurationMin, 0);
+      expect(min / 60).toBe(w.targetHours);
+    }
   });
   it('répétition générale : sortie de 7 h ; foot gardé → les blocs restent à 10 h', () => {
     expect(week('2027-03-22').longRideMin).toBe(420);
