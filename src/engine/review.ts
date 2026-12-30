@@ -363,3 +363,13 @@ export function weekToConfirm(today: LocalDate, weeks: WeekPlan[]): LocalDate | 
   }
   return null;
 }
+
+/**
+ * Bilan ouvert depuis la notification du dimanche : la semaine à confirmer s'il y en a une,
+ * sinon la semaine qui vient (du vendredi au dimanche) ou la semaine en cours.
+ */
+export function bilanWeek(today: LocalDate, weeks: WeekPlan[]): LocalDate {
+  const wd = isoWeekday(today);
+  const monday = addDays(today, 1 - wd);
+  return weekToConfirm(today, weeks) ?? (wd >= 5 ? addDays(monday, 7) : monday);
+}

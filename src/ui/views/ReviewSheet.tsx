@@ -1,18 +1,18 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db } from '../../db/db';
-import { applyActions, confirmWeek, generateProgram, loadReview, setWeekExcluded, type Decision } from '../../db/program';
-import { cap, labelDay, labelWeek } from '../../engine/dates';
-import { KIND_LABEL, PHASE_LABEL } from '../../engine/planner';
+import { applyActions, confirmWeek, generateProgram, loadReview, loadWeekAnalysis, loadWeekEvaluation, setParisDays, setWeekExcluded, type Decision } from '../../db/program';
+import { addDays, cap, labelDay, labelWeek, labelWeekday, weekDays } from '../../engine/dates';
+import { KIND_LABEL, parisDaysOf, PHASE_LABEL, toggleParisDay } from '../../engine/planner';
 import type { ReviewItem, WeekReview } from '../../engine/review';
 import { SPORT_META, sportKey } from '../../engine/sports';
 import { isPending } from '../../engine/status';
-import { enduranceTarget } from '../../engine/stats';
 import { formatDuration, formatHours } from '../../engine/zones';
 import { IconStar } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
-import { useNav, useToday } from '../hooks';
+import { useNav, useSettings, useToday } from '../hooks';
+import type { WeekAnalysis } from '../../engine/weekly';
 
 function fmtValue(v: number, unit?: string) {
   if (unit === 'h') return formatHours(v);
@@ -39,18 +39,21 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
   const [review, setReview] = useState<WeekReview | null>(null);
   const [decided, setDecided] = useState<Record<string, number | null>>({});
   const [busy, setBusy] = useState(false);
-  const prevPlan = useLiveQuery(() => (review ? db.weeks.get(review.previousWeek) : undefined), [review?.previousWeek]);
+  const settings = useSettings();
+  // Les séances de la semaine à planifier : le bilan se recalcule quand elles changent (Paris, réajustement).
+  const weekSessions = useLiveQuery(() => db.sessions.where('date').between(weekStart, addDays(weekStart, 7), true, false).toArray(), [weekStart]);
+  const evaluation = useLiveQuery(() => loadWeekEvaluation(weekStart, today), [weekStart, today, weekSessions, settings]);
+  const analysis = useLiveQuery(() => (review ? loadWeekAnalysis(review.previousWeek) : undefined), [review?.previousWeek]);
 
   const reload = () => loadReview(weekStart, today).then(setReview);
   useEffect(() => {
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekStart, today]);
+  }, [weekStart, today, weekSessions]);
 
   if (!review) return null;
   const r = review;
   const pending = r.items.filter((i) => !(i.id in decided));
-  const prevEndurance = r.previous.endurance;
 
   const choose = async (item: ReviewItem, index: number | null) => {
     if (index !== null) {
@@ -92,15 +95,13 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
       }
     >
       <div className="space-y-4">
-        <section className="rounded-xl bg-raised p-3">
+        <section className="rounded-xl bg-raised p-3 space-y-2">
           <h3 className="font-semibold">Semaine écoulée · {labelWeek(r.previousWeek)}</h3>
-          <div className="mt-1 text-sm">
-            <span className="text-xl font-bold tabular-nums">{formatHours(prevEndurance.doneH)}</span>
-            <span className="text-muted"> d’endurance faites sur {formatHours(enduranceTarget(prevPlan, r.previous))} prévues</span>
-            {r.previous.completionRate !== null && <span className="text-muted"> · réalisation {Math.round(r.previous.completionRate * 100)} %</span>}
-          </div>
-          {r.previousMissed.length > 0 && (
-            <div className="text-sm text-muted mt-1">Non faites : {r.previousMissed.map((s) => s.title).join(', ')}</div>
+          {analysis && <Analysis a={analysis} />}
+          {r.previous.completionRate !== null && <div className="text-xs text-muted">Séances faites : {Math.round(r.previous.completionRate * 100)} %</div>}
+          {r.previousMissed.length > 0 && <div className="text-sm text-muted">Non faites : {r.previousMissed.map((s) => s.title).join(', ')}</div>}
+          {evaluation?.progress && evaluation.progress.status !== 'start' && (
+            <p className={`text-sm font-medium ${PROGRESS_CLS[evaluation.progress.status] ?? ''}`}>{evaluation.progress.text}</p>
           )}
         </section>
 
@@ -157,6 +158,8 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
           </div>
         </section>
 
+        <ParisPicker weekStart={weekStart} issues={evaluation?.issues.length ?? 0} />
+
         <section>
           <h3 className="font-semibold">
             Semaine prévue · {formatHours(r.plannedHours)}
@@ -196,5 +199,91 @@ export function ReviewSheet({ weekStart }: { weekStart: string }) {
         </section>
       </div>
     </Sheet>
+  );
+}
+
+const PROGRESS_CLS: Record<string, string> = { behind: 'text-danger', 'on-track': 'text-ok', ahead: 'text-accent' };
+const VERDICT: Record<WeekAnalysis['verdict'], { label: string; cls: string }> = {
+  reached: { label: 'Objectif atteint', cls: 'bg-ok/15 text-ok' },
+  close: { label: 'Presque', cls: 'bg-warn/15 text-warn' },
+  below: { label: 'En dessous', cls: 'bg-danger/15 text-danger' },
+};
+
+/** Semaine écoulée face à l'objectif du programme : écart, vélo au global, sortie longue, semaine tenue. */
+function Analysis({ a }: { a: WeekAnalysis }) {
+  const v = VERDICT[a.verdict];
+  const gap = Math.round(a.gapH * 60);
+  return (
+    <div className="space-y-1.5 text-sm">
+      <div className="flex items-baseline gap-2 flex-wrap">
+        <span className="text-xl font-bold tabular-nums">{formatHours(a.doneH)}</span>
+        <span className="text-muted">d’endurance sur {formatHours(a.targetH)} d’objectif · {Math.round(a.ratio * 100)} %</span>
+        <span className={`ml-auto text-xs font-semibold px-2 py-0.5 rounded-full ${v.cls}`}>{v.label}</span>
+      </div>
+      {gap !== 0 && a.targetH > 0 && (
+        <div className="text-muted">{gap < 0 ? `Il a manqué ${formatDuration(-gap * 60)} pour l’objectif.` : `${formatDuration(gap * 60)} au-delà de l’objectif.`}</div>
+      )}
+      {a.rows.length > 0 && (
+        <div className="text-muted tabular-nums">
+          {a.rows
+            .filter((row) => row.doneH > 0 || row.plannedH > 0)
+            .map((row) => `${ROW_LABEL[row.key]} ${formatHours(row.doneH)}${row.plannedH ? ` / ${formatHours(row.plannedH)}` : ''}`)
+            .join(' · ')}
+        </div>
+      )}
+      {a.longRideTargetMin ? (
+        <div className="text-muted">
+          Sortie longue : {a.longestRideMin ? formatDuration(a.longestRideMin * 60) : 'aucune'} sur {formatDuration(a.longRideTargetMin * 60)} prévues
+          {a.longestRideMin >= a.longRideTargetMin * 0.9 ? ' ✓' : ''}
+        </div>
+      ) : null}
+      {a.held && <div className={a.held.ok ? 'text-ok' : 'text-muted'}>{a.held.ok ? 'Semaine tenue' : 'Semaine non tenue'} · {a.held.reason}</div>}
+    </div>
+  );
+}
+
+const ROW_LABEL: Record<string, string> = { bike: 'Vélo', run: 'Course', swim: 'Natation', football: 'Foot', enduro: 'Enduro' };
+
+/** Jours à Paris de la semaine à planifier, directement dans le bilan ; réajustement si des séances ne collent plus. */
+function ParisPicker({ weekStart, issues }: { weekStart: string; issues: number }) {
+  const nav = useNav();
+  const toast = useToast();
+  const settings = useSettings();
+  const paris = parisDaysOf(weekStart, settings.availability);
+  const set = new Set(paris);
+  const tap = async (d: string) => {
+    const next = toggleParisDay(paris, d, weekStart);
+    const undo = await setParisDays(weekStart, next);
+    toast(next.length ? `Paris : ${next.map((x) => labelWeekday(x)).join(', ')}` : 'Pas de Paris cette semaine', { label: 'Annuler', run: undo });
+  };
+  return (
+    <section className="rounded-xl bg-raised p-3 space-y-2">
+      <h3 className="font-semibold">Tes jours à Paris</h3>
+      <div className="grid grid-cols-7 gap-1">
+        {weekDays(weekStart).map((d) => (
+          <button
+            key={d}
+            onClick={() => tap(d)}
+            aria-pressed={set.has(d)}
+            className={`h-12 rounded-xl flex flex-col items-center justify-center text-xs ${set.has(d) ? 'bg-ink text-bg font-semibold' : 'bg-surface text-muted'}`}
+          >
+            <span className="uppercase text-[10px]">{labelWeekday(d).slice(0, 3)}</span>
+            <span className="tabular-nums">{+d.slice(8)}</span>
+          </button>
+        ))}
+      </div>
+      {issues > 0 ? (
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-warn flex-1">
+            {issues} point{issues > 1 ? 's' : ''} ne colle{issues > 1 ? 'nt' : ''} plus avec ces jours.
+          </span>
+          <button onClick={() => nav.open({ kind: 'replan', weekStart })} className="h-9 px-3 rounded-lg bg-sport text-sm font-medium">
+            Réajuster la semaine
+          </button>
+        </div>
+      ) : (
+        <p className="text-xs text-muted">{paris.length ? 'Les séances tiennent compte de ces jours.' : 'Aucun jour à Paris : touche un jour pour l’indiquer.'}</p>
+      )}
+    </section>
   );
 }

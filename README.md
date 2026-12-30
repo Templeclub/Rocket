@@ -23,6 +23,10 @@ Du **samedi au dimanche**, un bandeau « Confirme ta semaine du … » apparaît
 
 Aucune proposition n’est appliquée sans ton accord, et chaque choix accepté s’annule depuis le bandeau.
 
+**Rappel du dimanche** (Paramètres → Application) : chaque dimanche à 19 h (heure de Paris), une notification « Bilan de la semaine · phase — 3h55 d’endurance sur 4h00 (98 %), dont 3h25 de vélo. Planifie ta semaine du 14 déc. : 4h30 prévues. » Un tap ouvre le bilan. La notification arrive **vide** : le texte est écrit par le téléphone à partir de sa base (`public/push-sw.js`), aucune donnée d’entraînement ne passe par le service de notification. Côté Netlify : `netlify/functions/push.mjs` (abonnement, essai) et `push-weekly.mjs` (envoi planifié, production seulement) ; les clés de notification sont créées toutes seules dans Netlify Blobs ; même accès que la sauvegarde en ligne (`ASCESE_BACKUP_KEY`), rien d’autre à configurer.
+
+Le bilan affiche aussi la semaine écoulée **par rapport à l’objectif** (objectif atteint / presque / en dessous, écart, vélo au global, sortie longue faite ou non, semaine tenue, suivi du programme) et permet de cocher **les jours à Paris** de la semaine à planifier, avec « Réajuster la semaine » si des séances ne collent plus.
+
 **Récap de la semaine** : une seule ligne **Vélo** (extérieur et home-trainer additionnés, barre en deux couleurs avec le détail « dehors · home-trainer » dessous), puis course, natation, foot. Une sortie prévue dehors et faite sur Rouvy compte donc dans le même total.
 
 **Objectif d’endurance de la semaine** (« X h d’endurance faites sur Y ») : Y est l’objectif fixé par le programme pour la semaine. Ajouter, déplacer ou supprimer des séances ne le change pas ; il ne bouge que si le programme est recalculé (Paramètres → Programme, d’après le rythme réel des semaines passées).
@@ -212,4 +216,4 @@ src/ui/            vues Semaine, Mois, Paramètres, fiche séance, bilan
 **Phase 1** : export des séances home-trainer vers **Rouvy** (`.zwo` / `.mrc`), jalons intermédiaires (sortie test 200 km…) pris en compte par le générateur.
 **Phase 2** : Strava et intervals.icu faits (voir ci-dessus). Reste : import manuel FIT/GPX.
 **Phase 3** : bascule course/natation automatique selon Open-Meteo, alertes de logistique home-trainer plus fines, charge sRPE.
-**Phase 4** : notification push le dimanche (Netlify planifié + Web Push) ; le bilan reste calculé sur le téléphone. En attendant, le rappel est le bandeau dans l’appli.
+**Phase 4** : notification du dimanche faite (voir ci-dessus).

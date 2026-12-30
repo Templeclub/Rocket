@@ -1,6 +1,7 @@
 // Programme : génération, recalcul, bilan hebdomadaire et confirmation.
 
 import { CONFIG } from '../engine/config';
+import { weekAnalysis, type WeekAnalysis } from '../engine/weekly';
 import { addDays, diffDays } from '../engine/dates';
 import { newId } from '../engine/library';
 import { defaultStartWeek, generatePlan } from '../engine/planner';
@@ -263,4 +264,15 @@ export async function clearParisWeek(weekStart: LocalDate, d: AsceseDB = db): Pr
   const parisByWeek = { ...s.availability.parisByWeek };
   delete parisByWeek[weekStart];
   await d.settings.put({ ...s, availability: { ...s.availability, parisByWeek } });
+}
+
+/** Analyse de la semaine écoulée (bilan) : objectif du programme, fait, vélo au global, semaine tenue. */
+export async function loadWeekAnalysis(weekStart: LocalDate, d: AsceseDB = db): Promise<WeekAnalysis> {
+  const end = addDays(weekStart, 7);
+  const [plan, sessions, activities] = await Promise.all([
+    d.weeks.get(weekStart),
+    d.sessions.where('date').between(weekStart, end, true, false).toArray(),
+    d.activities.where('date').between(weekStart, end, true, false).toArray(),
+  ]);
+  return weekAnalysis({ weekStart, plan, sessions, activities });
 }

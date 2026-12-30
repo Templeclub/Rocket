@@ -14,6 +14,8 @@ import { LogoMark } from './components/Logo';
 import { ProgressSheet } from './components/Progress';
 import { LongRideSheet } from './components/LongRide';
 import { NavCtx, type Nav, type Overlay } from './hooks';
+import { db } from '../db/db';
+import { bilanWeek } from '../engine/review';
 import { MonthView } from './views/MonthView';
 import { WeekView } from './views/WeekView';
 import { ActivitySheet, NewSessionSheet, SessionSheet, TemplateSheet } from './views/SessionSheet';
@@ -78,6 +80,18 @@ export function App() {
     setStack((s) => [...s, o]);
   }, []);
   const replace = useCallback((o: Overlay) => setStack((s) => [...s.slice(0, -1), o]), []);
+
+  // Notification du dimanche : un tap ouvre le bilan (semaine écoulée et semaine à planifier).
+  useEffect(() => {
+    const openBilan = async () => open({ kind: 'review', weekStart: bilanWeek(todayLocal(), await db.weeks.toArray()) });
+    if (new URLSearchParams(location.search).has('bilan')) {
+      history.replaceState(null, '', location.pathname);
+      void openBilan();
+    }
+    const onMsg = (e: MessageEvent) => e.data?.type === 'ascese:bilan' && void openBilan();
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
+  }, [open]);
   const close = useCallback(() => {
     if (depth.current > 0) history.back();
   }, []);
