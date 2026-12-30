@@ -1,6 +1,6 @@
-# Prompt de génération — Ascèse (version consolidée, 20 déc 2026)
+# Prompt de génération — Ascèse (version consolidée, 30 déc 2026)
 
-Ce prompt décrit l'application telle qu'elle a été retenue après toutes les itérations (programme, méthode v2, Paris, foot, intervals.icu + Rouvy, motivation, sauvegarde, logo).
+Ce prompt décrit l'application telle qu'elle a été retenue après toutes les itérations (programme, méthode v2, Paris, foot, intervals.icu + Rouvy, motivation, sauvegarde, logo, notifications, débrief des séances, animations).
 
 **Pour faire une version proche** :
 - modifie le **bloc 1** (l'athlète, l'objectif, les dates, les disponibilités) ;
@@ -75,10 +75,11 @@ Tu vas construire avec moi **Ascèse**, une application web progressive (PWA) pe
 
 - **Front :** React 19, Vite, TypeScript strict, Tailwind 4 (couleurs en variables CSS `--c-*`, thème clair et sombre).
 - **Base locale :** Dexie 4 / IndexedDB. Le nom de la base est fixé une fois pour toutes : le changer efface les données.
-- **PWA :** vite-plugin-pwa (precache, icônes 192, 512 et maskable).
+- **PWA :** vite-plugin-pwa (generateSW, precache, icônes 192, 512 et maskable ; `workbox.importScripts: ['push-sw.js']` pour les notifications).
 - **Tests :** Vitest et fake-indexeddb.
 - **Serveur :** Netlify Functions v2 (`.mjs`, `export const config = { path }` ou `{ schedule }`) et Netlify Blobs pour le stockage.
   - Les tests des fonctions vont dans `netlify/tests/`, jamais dans `netlify/functions/` : Netlify y déploierait tout fichier comme une fonction.
+- **Animations :** aucune bibliothèque ; View Transitions du navigateur et CSS (§ 8).
 - **Polices embarquées** (hors ligne) : Inter pour le texte, Outfit pour les titres et les chiffres.
 
 **Arborescence :**
@@ -86,11 +87,13 @@ Tu vas construire avec moi **Ascèse**, une application web progressive (PWA) pe
 ```
 src/engine/   règles pures et testées : config, planner (macro-plan + semaines), workouts (contenu des séances),
               review (rythme réel, plafond, propositions), evaluate (signalements, retard/avance, replanification),
-              milestone (sortie de 6 h), gamification, intervals (dédoublonnage), sun (aube/crépuscule sans API),
-              status, stats, zones, dates, library, backup
+              milestone (sortie de 6 h), gamification, intervals (dédoublonnage), debrief (qualité d'une séance),
+              weekly (bilan face à l'objectif), sun (aube/crépuscule sans API), status, stats, zones, dates, library, backup
 src/db/       Dexie : schéma versionné, actions (avec annulation), programme, intégrations
-src/ui/       vues Semaine, Mois, Paramètres ; fiche séance ; bilan ; composants
-netlify/functions/  backup.mjs, intervals.mjs, intervals-sync.mjs
+src/ui/       vues Semaine, Mois, Paramètres ; fiche séance ; bilan ; débrief ; motion.ts (animations) ; composants
+public/push-sw.js   texte des notifications, écrit par le téléphone
+netlify/functions/  backup.mjs, intervals.mjs, intervals-sync.mjs, push.mjs, push-weekly.mjs
+netlify/lib/        webpush (VAPID), auth (partagés, non déployés comme fonctions)
 netlify/tests/
 ```
 
@@ -210,10 +213,17 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
   - **une fois confirmée** (pastille, « Tout confirmer », bilan, ou dès que je la reporte ou l'échange) : carte pleine ;
   - **séance ajoutée à la main** : confirmée d'office.
 - **Bilan de la semaine :** du **samedi au dimanche**, un bandeau « Confirme ta semaine du … » (et le lundi ou mardi si la semaine en cours n'est pas confirmée). Il affiche :
-  - la semaine écoulée : heures d'endurance faites sur l'objectif, taux de réalisation, séances non faites ;
+  - la semaine écoulée **par rapport à l'objectif** : heures d'endurance faites sur l'objectif du programme, verdict (*Objectif atteint* ≥ 95 %, *Presque* ≥ 80 %, *En dessous*), écart en minutes, vélo au global et autres disciplines (fait / prévu), sortie longue faite ou non face à celle prévue, semaine tenue ou non (§ 10), suivi du programme, taux de réalisation, séances non faites ;
   - le rythme réel et le plafond qui en découle ;
   - des **propositions chiffrées**, chacune acceptable ou ignorable, avec le chiffre qui la justifie en gros et le seuil à côté ;
+  - **les jours à Paris** de la semaine à planifier (7 cases à cocher, annulable), avec « Réajuster la semaine » si des séances ne collent plus ;
   - la semaine prévue, puis **« Confirmer la semaine »**.
+- **Notification du dimanche à 19 h** (heure de Paris), comme dans Foulée :
+  - « Bilan de la semaine · Base — 3h55 d'endurance sur 4h00 (98 %), dont 3h25 de vélo. Planifie ta semaine du 14 déc. : 4h30 prévues. » Un tap ouvre le bilan ;
+  - **Web Push à charge vide** : la fonction planifiée (`push-weekly.mjs`, toutes les heures, n'agit que le dimanche à 19 h à Paris, une fois) envoie une notification sans contenu, signée VAPID ES256 avec WebCrypto ; les clés VAPID sont créées une fois et gardées dans Netlify Blobs ;
+  - le **service worker écrit le texte** à partir de la base du téléphone (semaine en cours, objectif du programme, semaine suivante) : aucune donnée d'entraînement ne passe par le service de notification ;
+  - abonnement, essai et désabonnement par `/api/push` (même accès que la sauvegarde) ; les abonnements expirés (404, 410) sont oubliés ;
+  - activation dans Paramètres → Application → Notifications.
 - **Objectif d'endurance de la semaine** (« X h d'endurance faites sur Y ») :
   - Y est l'**objectif fixé par le programme** pour la semaine ;
   - ajouter, déplacer ou supprimer des séances ne le change pas ;
@@ -236,14 +246,25 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
   - ensuite, chaque tap ajoute ou retire un jour ;
   - « modifier » ouvre la semaine type et « Aucun jour ».
 - **Résumé de la semaine :** endurance faite / objectif, barres par discipline (fait / prévu), % des séances.
+  - **Le vélo compte au global** : une seule ligne « Vélo » = dehors + home-trainer, la barre faite en deux couleurs, et le détail « dehors X · home-trainer Y » quand les deux existent. Même règle dans l'image partagée et la notification (pas dans le calendrier du mois).
 - **Liste par jour :** pastilles « aujourd'hui », « PARIS », « repos » ; « + » pour ajouter une séance type.
 - **Cartes de séance :**
   - pictogramme SVG de la discipline, titre, étoile si clé, coche si faite ;
   - un seul bouton **« ⋯ »** qui ouvre toutes les actions : Fait, reporter (3 jours avant à une semaine après, jamais dans le passé), échanger, variante, annuler (bandeau « Annuler » 5 s), éditer ;
   - **séance faite :** le **réalisé d'abord, en vert et en gras** (durée · distance · D+ · puissance moyenne · provenance), puis le prévu en gris (« · prévu 1h30 ») ;
-  - **foot et course à pied faits :** le réalisé seul.
+  - **foot et course à pied faits :** le réalisé seul ;
+  - **séance récupérée à qui il manque une mesure** : pastille « À compléter » qui ouvre son débrief (§ 9).
 - **Activité non prévue :** carte « non prévue » avec son réalisé.
 - **Navigation :** une barre flottante de semaine (‹ dates ›) et une barre d'onglets Semaine / Mois / Paramètres.
+
+**Animations** (150 à 250 ms, sans bibliothèque) :
+- transitions d'écran du navigateur (View Transitions) entre onglets (fondu et légère montée) et d'une semaine ou d'un mois à l'autre (la page glisse dans le sens du geste) ; **glisser à gauche ou à droite** sur l'écran change de semaine ou de mois ;
+- les groupes de jours apparaissent l'un après l'autre à l'ouverture ;
+- une carte s'enfonce légèrement au toucher ; sur « Fait », la coche se dessine et la carte rebondit ;
+- après un report ou un échange, la carte **glisse jusqu'à son nouveau jour** (et revient si on annule) ;
+- les panneaux montent avec un léger rebond et se ferment **en les glissant vers le bas** (poignée, titre, ou contenu déjà en haut ; pas sur un geste horizontal) ;
+- les heures défilent jusqu'à leur valeur et les barres se remplissent ;
+- tout est coupé par le réglage « Vibrations et animations » et quand le téléphone demande de réduire les animations.
 
 **Objectif de rapidité :** créer, reporter, échanger, annuler, « fait comme prévu » ou changer de variante en **2 taps** ; confirmer une séance en 1 tap.
 
@@ -257,13 +278,14 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
 
 **Fiche séance** (panneau plein écran) :
 - déroulé par blocs avec les cibles en W et en FC ;
-- réalisé complet (FC, puissance, RPE, notes), saisie et édition du réalisé.
+- réalisé complet (FC, puissance, RPE, notes), saisie et édition du réalisé ;
+- sous le réalisé, **l'analyse de la séance** (§ 9, débrief) et « Compléter les mesures » s'il en manque.
 
 **Paramètres**, par rubriques, chacune dans son panneau :
 - **Entraînement** : Programme, Disponibilités, Objectif ;
 - **Profil** : Profil et zones, Séances types ;
 - **Connexions** : intervals.icu ;
-- **Données et application** : Sauvegarde, Application (thème, animations, installation).
+- **Données et application** : Sauvegarde, Application (thème, animations, notifications, installation).
 
 ## 9. Le réalisé : saisie et intervals.icu
 
@@ -309,6 +331,18 @@ Chaque séance a son déroulé par blocs, ses cibles en W et en FC calculées de
   - un rapport affiche les activités lues, les doublons écartés, les nouvelles, les saisies remplacées, celles rattachées au plan et les ignorées (avec la raison).
 - **Variables Netlify :** `INTERVALS_API_KEY`, `INTERVALS_ATHLETE_ID`. L'écran de l'appli indique ce qui manque et les étapes de mise en place.
 
+**Débrief après chaque séance récupérée** (`src/engine/debrief.ts`, seuils dans `CONFIG.debrief`) :
+- **Durée** faite / prévue : complète (≥ 90 %), un peu courte (≥ 75 %), écourtée, plus longue (> 120 %).
+- **Intensité :**
+  - home-trainer : puissance moyenne face à la **moyenne visée par les blocs** (milieu de chaque plage % FTP pondéré par la durée, récupérations à 50 %) ; au-dessus de 108 % → plus dur que prévu ; sous 88 % pour une séance clé → en dessous des cibles ; une endurance au-dessus de la Z2 est signalée ;
+  - dehors et course : FC moyenne face à la zone visée (une seule zone) ou à la **FC attendue sur l'ensemble des blocs** (séance qui mélange des zones, récupérations en Z1), avec une marge ;
+  - foot, enduro, natation : durée et effort perçu seulement.
+- **Verdict** Conforme / À surveiller / Écart / À compléter, avec une phrase courte (« Séance écourtée. »).
+- **Mesures manquantes demandées :** watts et FC au home-trainer, FC dehors et en course, et l'effort perçu. La pastille « À compléter » reste jusqu'à ce que le débrief soit regardé.
+- **Mes saisies restent :** les mesures entrées à la main sont gardées aux récupérations suivantes tant qu'intervals.icu n'en fournit pas ; une saisie remplacée passe sa FC et ses watts (avec son RPE et ses notes) à l'activité récupérée.
+- **Où :** bandeau « Débrief » après une récupération ; fiche « Débrief » (une carte par séance nouvelle) ; analyse dans la fiche séance.
+- **Notification « Séance récupérée »** après la récupération de 14 h ou 23 h quand une séance est nouvelle (option activée par défaut) ; un tap récupère le relevé et ouvre son débrief. Le service worker demande seulement au serveur la nature de la dernière notification (`/api/push?action=last` : « bilan » ou « séance » et l'heure, sans donnée d'entraînement) ; hors ligne, il devine (dimanche soir = bilan).
+
 ## 10. Motivation
 
 Principe : récompenser la **régularité et les bonnes décisions**, jamais le volume en plus du plan. Toutes les valeurs sont dans `CONFIG.gamification`.
@@ -332,7 +366,7 @@ Principe : récompenser la **régularité et les bonnes décisions**, jamais le 
   - **plafonnés chaque semaine à la charge prévue**, +150 par semaine tenue ;
   - paliers : Novice → Pèlerin (6 000) → Nomade (18 000) → Méhariste (33 000) → Ascète du désert (48 000) → **Finisher** (une sortie vélo pendant l'épreuve).
 - **Petits plaisirs :**
-  - vibration et éclat discret sur « Fait » ;
+  - vibration, éclat discret et coche qui se dessine sur « Fait » ;
   - carte animée pour une semaine tenue ou un niveau atteint (fêtés une seule fois) ;
   - image de la semaine à partager (menu de partage Android) ;
   - désactivable ; pas d'animation si le téléphone demande moins de mouvements.
@@ -375,12 +409,12 @@ Principe : récompenser la **régularité et les bonnes décisions**, jamais le 
    - jours à Paris et foot, jalon de 6 h.
 3. **Phase 2, réalisé automatique :** intervals.icu (Suunto + Rouvy), récupération à 14 h et 23 h, règles d'intégration, archive.
 4. **Phase 3, confort :** motivation, sauvegarde en ligne chiffrée, thème, identité visuelle.
-5. **Ensuite (non fait) :**
+5. **Phase 4, suivi :** vélo au global dans le récap, notification du dimanche et bilan face à l'objectif, débrief après chaque séance récupérée (et sa notification), animations.
+6. **Ensuite (non fait) :**
    - export des séances home-trainer vers Rouvy (`.zwo` / `.mrc`) ;
    - import manuel FIT/GPX ;
    - bascule course ↔ natation selon la météo (Open-Meteo : pluie > 1 mm, vent > 40 km/h ou < 0 °C, vérifiée la veille à 20 h) ;
-   - charge sRPE ;
-   - notification push le dimanche pour le bilan.
+   - charge sRPE.
 
 ## 14. Pièges connus (à éviter d'emblée)
 
@@ -390,11 +424,15 @@ Principe : récompenser la **régularité et les bonnes décisions**, jamais le 
 - **Strava :** l'API Strava directe a été abandonnée, et intervals.icu ne relaie pas Strava. Passer par intervals.icu pour la montre et Rouvy.
 - **Objectif de la semaine :** il doit venir du programme (WeekPlan), pas de la somme des séances planifiées.
 - **Fuseau :** une activité arrive avec une heure locale sans fuseau ; comparer les recouvrements dans un même repère.
+- **Notifications :** envoyer une charge vide (pas de chiffrement de contenu à gérer) et laisser le service worker écrire le texte ; les fonctions planifiées ne tournent que sur le déploiement de production.
+- **Cycle d'imports :** `review.ts` ne doit pas importer `gamification.ts` (qui l'importe) ; l'analyse du bilan vit dans `weekly.ts`.
+- **View Transitions :** ne poser les noms de transition (cartes, page) que pendant la transition, sinon une semaine qui glisse se défait en cartes qui se fondent ; nommer aussi l'en-tête et la barre du bas pour qu'ils restent au-dessus.
 
 ## 15. Critères d'acceptation
 
 - **Génération :** en un tap, toutes les semaines, avec des contraintes vérifiées par les tests (foot, Paris, R7, R8, plafonds, allégées, affûtage).
 - **Gestes :** chaque geste courant se fait en 2 taps au plus, avec annulation.
-- **Réalisé automatique :** une séance faite sur Rouvy ou avec la Suunto apparaît d'elle-même après 14 h ou 23 h, rattachée à la bonne séance, sans doublon.
+- **Réalisé automatique :** une séance faite sur Rouvy ou avec la Suunto apparaît d'elle-même après 14 h ou 23 h, rattachée à la bonne séance, sans doublon, avec son débrief et la demande des mesures manquantes.
+- **Notifications :** le dimanche à 19 h, le bilan avec les heures de la semaine face à l'objectif ; un tap ouvre le bilan.
 - **Données :** mises à jour de l'appli et de la base sans perte de données (test de migration) ; restauration depuis la sauvegarde sur un autre téléphone.
 - **Qualité :** tests verts, build sans erreur TypeScript, rendu vérifié à 400 px en clair et en sombre.
