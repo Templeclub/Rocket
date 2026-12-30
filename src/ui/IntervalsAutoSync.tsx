@@ -2,10 +2,12 @@ import { useEffect } from 'react';
 import { db } from '../db/db';
 import { shouldAutoSync, syncIntervals } from '../db/intervals';
 import { useToast } from './components/Toast';
+import { useNav } from './hooks';
 
 /** À l'ouverture, au retour dans l'appli et toutes les 15 min tant qu'elle est ouverte : récupère le dernier relevé intervals.icu. */
 export function IntervalsAutoSync() {
   const toast = useToast();
+  const nav = useNav();
   useEffect(() => {
     let running = false;
     const run = async () => {
@@ -15,7 +17,10 @@ export function IntervalsAutoSync() {
       running = true;
       try {
         const r = await syncIntervals();
-        if (r && r.imported > 0) toast(`${r.imported} activité${r.imported > 1 ? 's' : ''} récupérée${r.imported > 1 ? 's' : ''}, ${r.linked} au plan`);
+        if (r && r.imported > 0) {
+          const ids = r.newIds ?? [];
+          toast(`${r.imported} séance${r.imported > 1 ? 's' : ''} récupérée${r.imported > 1 ? 's' : ''}, ${r.linked} au plan`, ...(ids.length ? [{ label: 'Débrief', run: () => nav.open({ kind: 'debrief', ids }) }] : []));
+        }
       } catch (e) {
         await db.intervals.update('intervals', {
           lastSyncAt: Date.now(),

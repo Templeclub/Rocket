@@ -62,7 +62,17 @@ export async function enableWeeklyPush(d: AsceseDB = db): Promise<void> {
   const reg = await navigator.serviceWorker.ready;
   const existing = await reg.pushManager.getSubscription();
   const sub = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(publicKey) }));
-  await call('subscribe', phrase, { subscription: { endpoint: sub.endpoint } });
+  await call('subscribe', phrase, { subscription: { endpoint: sub.endpoint }, sessions: sessionPushWanted() });
+}
+
+const SESSIONS_KEY = 'ascese-push-seances';
+/** Notification aussi après une séance récupérée (14 h et 23 h) : oui par défaut. */
+export const sessionPushWanted = () => localStorage.getItem(SESSIONS_KEY) !== '0';
+
+export async function setSessionPush(on: boolean, d: AsceseDB = db): Promise<void> {
+  localStorage.setItem(SESSIONS_KEY, on ? '1' : '0');
+  const sub = await currentSubscription();
+  if (sub) await call('subscribe', await passphrase(d), { subscription: { endpoint: sub.endpoint }, sessions: on });
 }
 
 export async function disableWeeklyPush(d: AsceseDB = db): Promise<void> {

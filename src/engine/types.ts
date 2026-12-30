@@ -104,6 +104,10 @@ export interface Activity {
   title?: string;
   /** Activité intervals.icu : venue de Rouvy, de la Suunto ou d'ailleurs. */
   origin?: ActivityOrigin;
+  /** Débrief regardé (la pastille « À compléter » disparaît). */
+  reviewedAt?: number;
+  /** Mesures saisies à la main : gardées quand intervals.icu n'en fournit pas. */
+  userKpis?: ('avgHr' | 'avgPower')[];
 }
 
 /** Saisie manuelle remplacée par une activité récupérée (gardée pour pouvoir la rétablir). */
@@ -144,6 +148,8 @@ export interface IntervalsReport {
   replaced: number;
   ignored: { title: string; type: string; date: LocalDate; reason?: string }[];
   error?: string;
+  /** Activités nouvelles de cette intégration (débrief proposé). */
+  newIds?: string[];
 }
 
 /** Connexion à Strava (stockée sur le téléphone, jamais exportée). */

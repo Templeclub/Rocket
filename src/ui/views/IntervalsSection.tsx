@@ -6,6 +6,7 @@ import { labelShort } from '../../engine/dates';
 import { SPORT_TYPE_LABEL } from '../../engine/strava';
 import { IconRefresh } from '../components/Icons';
 import { useToast } from '../components/Toast';
+import { useNav } from '../hooks';
 
 const Code = ({ children }: { children: React.ReactNode }) => <code className="px-1.5 py-0.5 rounded bg-raised text-[13px] break-all">{children}</code>;
 const when = (t?: number | string | null) => (t ? new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais');
@@ -34,6 +35,7 @@ function Rules() {
 
 export function IntervalsSection() {
   const toast = useToast();
+  const nav = useNav();
   const integ = useLiveQuery(() => db.intervals.get('intervals'), []);
   const cloud = useLiveQuery(() => db.cloud.get('cloud'), []);
   const archived = useLiveQuery(() => db.archive.count(), []) ?? 0;
@@ -73,7 +75,7 @@ export function IntervalsSection() {
               onClick={() =>
                 act(async () => {
                   const x = await syncIntervals({ refresh: 'recent' });
-                  if (x) toast(`${x.imported} nouvelle(s), ${x.updated} mise(s) à jour, ${x.linked} au plan`);
+                  if (x) toast(`${x.imported} nouvelle(s), ${x.updated} mise(s) à jour, ${x.linked} au plan`, ...(x.newIds?.length ? [{ label: 'Débrief', run: () => nav.open({ kind: 'debrief', ids: x.newIds! }) }] : []));
                 })
               }
               className="flex-1 h-11 rounded-xl bg-sport font-medium flex items-center justify-center gap-2"

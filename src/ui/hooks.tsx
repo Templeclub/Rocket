@@ -19,6 +19,7 @@ export type Overlay =
   | { kind: 'postpone'; id: string }
   | { kind: 'swap'; id: string }
   | { kind: 'review'; weekStart: LocalDate }
+  | { kind: 'debrief'; ids: string[] }
   | { kind: 'actions'; id: string }
   | { kind: 'replan'; weekStart: LocalDate }
   | { kind: 'paris'; weekStart: LocalDate }

@@ -12,7 +12,7 @@ import { formatDuration, formatHours, hrZones, powerZones } from '../../engine/z
 import { Field, inputCls, NumberInput, Segmented } from '../components/Form';
 import { applyTheme } from '../theme';
 import { CloudSection } from './CloudSection';
-import { currentSubscription, disableWeeklyPush, enableWeeklyPush, pushSupport, testPush } from '../../db/push';
+import { currentSubscription, disableWeeklyPush, enableWeeklyPush, pushSupport, testPush, sessionPushWanted, setSessionPush } from '../../db/push';
 import { IconCalendarSpark, IconFlag, IconPin, IconPlus, IconPulse, IconRight, IconSave, IconSettings, IconStack, IconStar, IconLink, IconRefresh } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { IntervalsSection } from './IntervalsSection';
@@ -110,7 +110,7 @@ export function SettingsView() {
       </Group>
       <Group title="Données et application">
         <Row section="data" icon={<IconSave />} detail={cloud ? `En ligne · ${cloud.lastBackupAt ? timeAgo(cloud.lastBackupAt) : 'pas encore envoyée'}` : 'Sauvegarde en ligne désactivée · export JSON'} />
-        <Row section="app" icon={<IconSettings />} detail={`Thème ${({ auto: 'automatique', light: 'jour', dark: 'nuit' } as const)[settings.theme ?? 'auto']} · rappel du dimanche · installation`} />
+        <Row section="app" icon={<IconSettings />} detail={`Thème ${({ auto: 'automatique', light: 'jour', dark: 'nuit' } as const)[settings.theme ?? 'auto']} · notifications · installation`} />
       </Group>
     </div>
   );
@@ -456,6 +456,7 @@ function WeeklyPushSection() {
   const cloud = useLiveQuery(() => db.cloud.get('cloud'), []);
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sessions, setSessions] = useState(sessionPushWanted);
   const support = pushSupport();
   useEffect(() => {
     void currentSubscription().then((s) => setOn(!!s));
@@ -473,29 +474,48 @@ function WeeklyPushSection() {
     }
   };
   return (
-    <Section title="Rappel du dimanche">
+    <Section title="Notifications">
       <p className="text-sm">Chaque dimanche à 19 h : ton endurance de la semaine face à l’objectif, et l’invitation à planifier la suivante. Un tap ouvre le bilan.</p>
       {support === 'unsupported' ? (
         <p className="text-sm text-muted">Ce navigateur ne reçoit pas de notifications. Installe {CONFIG.appName} sur l’écran d’accueil (Chrome, Android).</p>
       ) : support === 'denied' ? (
         <p className="text-sm text-muted">Notifications bloquées : autorise-les dans les réglages du téléphone (Applications → {CONFIG.appName} → Notifications).</p>
       ) : !cloud?.passphrase ? (
-        <p className="text-sm text-muted">Active d’abord la sauvegarde en ligne (Paramètres → Sauvegarde) : le rappel passe par le même accès.</p>
+        <p className="text-sm text-muted">Active d’abord la sauvegarde en ligne (Paramètres → Sauvegarde) : les notifications passent par le même accès.</p>
       ) : on ? (
+        <>
+        <label className="flex items-center justify-between gap-3">
+          <span>
+            <span className="block text-sm font-medium">Aussi après une séance récupérée</span>
+            <span className="block text-xs text-muted">À 14 h et 23 h, quand intervals.icu a une nouvelle séance : un tap ouvre son débrief.</span>
+          </span>
+          <input
+            type="checkbox"
+            className="w-6 h-6 shrink-0 accent-[var(--c-accent)]"
+            checked={sessions}
+            disabled={busy}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setSessions(v);
+              void run(() => setSessionPush(v), v ? 'Notification après séance activée' : 'Notification après séance désactivée');
+            }}
+          />
+        </label>
         <div className="flex gap-2">
           <button disabled={busy} onClick={() => run(testPush, 'Essai envoyé : la notification arrive dans quelques secondes')} className="flex-1 h-11 rounded-xl bg-raised font-medium">
             Envoyer un essai
           </button>
-          <button disabled={busy} onClick={() => run(disableWeeklyPush, 'Rappel du dimanche désactivé')} className="flex-1 h-11 rounded-xl bg-raised font-medium">
+          <button disabled={busy} onClick={() => run(disableWeeklyPush, 'Notifications désactivées')} className="flex-1 h-11 rounded-xl bg-raised font-medium">
             Désactiver
           </button>
         </div>
+        </>
       ) : (
-        <button disabled={busy || on === null} onClick={() => run(enableWeeklyPush, 'Rappel activé : dimanche à 19 h')} className="w-full h-12 rounded-xl bg-sport font-medium">
-          Activer le rappel
+        <button disabled={busy || on === null} onClick={() => run(enableWeeklyPush, 'Notifications activées : bilan le dimanche à 19 h')} className="w-full h-12 rounded-xl bg-sport font-medium">
+          Activer les notifications
         </button>
       )}
-      <p className="text-xs text-muted">La notification arrive vide : le texte (heures de la semaine) est écrit par le téléphone. Aucune donnée d’entraînement ne passe par le service de notification.</p>
+      <p className="text-xs text-muted">La notification arrive vide : le texte est écrit par le téléphone. Aucune donnée d’entraînement ne passe par le service de notification.</p>
     </Section>
   );
 }

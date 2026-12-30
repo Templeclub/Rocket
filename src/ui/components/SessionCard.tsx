@@ -1,4 +1,5 @@
 import { labelShort } from '../../engine/dates';
+import { needsDebrief } from '../../engine/debrief';
 import { ORIGIN_LABEL } from '../../engine/intervals';
 import { SPORT_META, sportKey } from '../../engine/sports';
 import { displayStatus, isPending } from '../../engine/status';
@@ -19,6 +20,23 @@ export function doneParts(a: Activity): string[] {
     a.elevationM ? `${a.elevationM} m D+` : '',
     a.avgPower ? `${a.avgPower} W` : '',
   ].filter(Boolean);
+}
+
+/** Pastille « À compléter » : séance récupérée à qui il manque une mesure pour l'analyser. Ouvre le débrief. */
+function DebriefChip({ activity }: { activity: Activity }) {
+  const nav = useNav();
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        nav.open({ kind: 'debrief', ids: [activity.id] });
+      }}
+      className="h-7 px-2.5 rounded-full bg-accent-soft text-accent text-xs font-medium active:scale-95"
+      aria-label="Compléter le débrief"
+    >
+      À compléter
+    </button>
+  );
 }
 
 /** Foot et course à pied : seul le réalisé compte, le prévu n'est pas rappelé. */
@@ -91,8 +109,9 @@ export function SessionCard({ session, activity, issue }: { session: PlannedSess
             {session.originalDate && pending && <span className="text-warn">(du {labelShort(session.originalDate)})</span>}
           </div>
         )}
-        {(reco || issue) && (
+        {(reco || issue || (activity && needsDebrief(activity))) && (
           <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+            {activity && needsDebrief(activity) && <DebriefChip activity={activity} />}
             {reco && (
               <button
                 onClick={(e) => {
@@ -151,6 +170,11 @@ export function ActivityCard({ activity }: { activity: Activity }) {
         <div className="text-[13px] text-muted mt-0.5 flex gap-1.5 tabular-nums">
           <span className="text-ok font-semibold">{doneParts(activity).join(' · ')}</span>
         </div>
+        {needsDebrief(activity) && (
+          <div className="mt-1.5">
+            <DebriefChip activity={activity} />
+          </div>
+        )}
       </div>
     </button>
   );

@@ -167,3 +167,20 @@ export async function saveGoal(g: Goal, d: DesertusDB = db): Promise<void> {
   await d.goals.put(g);
 }
 
+
+/**
+ * Débrief d'une séance : mesures complétées à la main (gardées lors des récupérations suivantes
+ * tant qu'intervals.icu n'en fournit pas), effort perçu, et la séance est marquée comme regardée.
+ */
+export async function saveDebrief(id: string, values: { avgHr?: number; avgPower?: number; rpe?: number }, d: DesertusDB = db): Promise<void> {
+  const a = await d.activities.get(id);
+  if (!a) return;
+  const entered = (['avgHr', 'avgPower'] as const).filter((k) => values[k] && values[k] !== a[k]);
+  await d.activities.put({
+    ...a,
+    ...Object.fromEntries(entered.map((k) => [k, Math.round(values[k]!)])),
+    rpe: values.rpe ?? a.rpe,
+    userKpis: [...new Set([...(a.userKpis ?? []), ...entered])],
+    reviewedAt: Date.now(),
+  });
+}

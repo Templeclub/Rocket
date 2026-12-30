@@ -6,8 +6,14 @@ import { describe, expect, it } from 'vitest';
 /** Exécute public/push-sw.js comme le service worker, avec une base IndexedDB de test. */
 function loadSw(indexedDB: IDBFactory) {
   const self: Record<string, unknown> = { addEventListener: () => {} };
-  runInNewContext(readFileSync(new URL('../../public/push-sw.js', import.meta.url), 'utf8'), { self, indexedDB, Intl, Date, Promise, URL, String, Math });
+  runInNewContext(readFileSync(new URL('../../public/push-sw.js', import.meta.url), 'utf8'), { self, indexedDB, Intl, Date, Promise, URL, String, Math, Number, AbortController, setTimeout, clearTimeout });
   return self.asceseWeeklyText as (now?: Date) => Promise<{ title: string; body: string }>;
+}
+type Notif = { title: string; body: string; url: string; kind: string };
+function loadNotification(indexedDB: IDBFactory) {
+  const self: Record<string, unknown> = { addEventListener: () => {} };
+  runInNewContext(readFileSync(new URL('../../public/push-sw.js', import.meta.url), 'utf8'), { self, indexedDB, Intl, Date, Promise, URL, String, Math, Number, AbortController, setTimeout, clearTimeout });
+  return self.asceseNotification as (now: Date, f: unknown) => Promise<Notif>;
 }
 
 async function seed(idb: IDBFactory, weeks: unknown[], activities: unknown[]) {
@@ -55,5 +61,20 @@ describe('texte de la notification du dimanche (écrit par le téléphone)', () 
     const idb = new IDBFactory();
     expect(await loadSw(idb)(SUNDAY_19H)).toEqual({ title: 'Bilan de la semaine', body: 'Fais le bilan et planifie ta semaine.' });
     expect((await idb.databases()).map((d) => d.name)).not.toContain('desertusplan');
+  });
+
+  it('bilan ou séance récupérée : la nature vient du serveur, sinon de l’heure', async () => {
+    const idb = new IDBFactory();
+    const notif = loadNotification(idb);
+    const last = (kind: string, at: string) => async () => new Response(JSON.stringify({ kind, at }));
+    const offline = async () => {
+      throw new Error('hors ligne');
+    };
+    const tue14h = new Date('2026-12-15T13:00:00Z');
+    expect(await notif(tue14h, last('session', '2026-12-15T13:00:00Z'))).toMatchObject({ title: 'Séance récupérée', url: '/?debrief=1', kind: 'session' });
+    expect(await notif(SUNDAY_19H, last('weekly', '2026-12-13T18:00:00Z'))).toMatchObject({ title: 'Bilan de la semaine', url: '/?bilan=1' });
+    // Une indication trop ancienne ou absente : le dimanche soir c'est le bilan, sinon une séance.
+    expect(await notif(SUNDAY_19H, offline)).toMatchObject({ kind: 'weekly' });
+    expect(await notif(tue14h, last('weekly', '2026-12-13T18:00:00Z'))).toMatchObject({ kind: 'session' });
   });
 });

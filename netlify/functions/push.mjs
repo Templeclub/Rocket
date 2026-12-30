@@ -21,9 +21,44 @@ function validSub(s) {
   }
 }
 
+/** Nature de la dernière notification envoyée, lue par le service worker pour choisir son texte (aucune donnée d'entraînement). */
+export const LAST_KEY = 'last';
+
+/**
+ * Envoie une notification vide à chaque abonnement (filtré au besoin) et retient sa nature.
+ * Les abonnements expirés (404, 410) sont supprimés.
+ */
+export async function notifyAll(store, env, { kind, accept = () => true, ttl, now = new Date(), f = fetch }) {
+  const { blobs } = await store.list({ prefix: 'sub/' });
+  const subs = [];
+  for (const b of blobs) {
+    const sub = await store.get(b.key, { type: 'json' });
+    if (sub?.endpoint && accept(sub)) subs.push([b.key, sub]);
+  }
+  if (!subs.length) return { sent: 0, removed: 0 };
+  await store.setJSON(LAST_KEY, { kind, at: now.toISOString() });
+  const keys = await vapidKeys(store);
+  let sent = 0;
+  let removed = 0;
+  for (const [key, sub] of subs) {
+    try {
+      const status = await sendPush(keys, sub, { subject: env.subject, ttl, f });
+      if (status === 404 || status === 410) {
+        await store.delete(key);
+        removed += 1;
+      } else if (status >= 200 && status < 300) sent += 1;
+    } catch {
+      /* service injoignable : on réessaiera à la prochaine occasion */
+    }
+  }
+  return { sent, removed };
+}
+
 export async function handle(req, env, store, f = fetch) {
   const url = new URL(req.url);
   const action = url.searchParams.get('action');
+  // Public : seulement « bilan » ou « séance » et l'heure, pour que le service worker choisisse son texte.
+  if (action === 'last' && req.method === 'GET') return json((await store.get(LAST_KEY, { type: 'json' })) ?? {});
   if (!env.key) return json({ error: 'not_configured' }, 503);
   if (!(await authorized(req, env.key))) return json({ error: 'bad_passphrase' }, 401);
 
@@ -41,7 +76,8 @@ export async function handle(req, env, store, f = fetch) {
   const key = await subKey(sub.endpoint);
 
   if (action === 'subscribe') {
-    await store.setJSON(key, { endpoint: sub.endpoint, createdAt: new Date().toISOString() });
+    const prev = await store.get(key, { type: 'json' });
+    await store.setJSON(key, { endpoint: sub.endpoint, createdAt: prev?.createdAt ?? new Date().toISOString(), sessions: body.sessions !== false });
     return json({ ok: true });
   }
   if (action === 'unsubscribe') {
@@ -49,6 +85,7 @@ export async function handle(req, env, store, f = fetch) {
     return json({ ok: true });
   }
   if (action === 'test') {
+    await store.setJSON(LAST_KEY, { kind: 'weekly', at: new Date().toISOString() });
     const status = await sendPush(await vapidKeys(store), sub, { subject: env.subject, ttl: 600, f });
     if (status === 404 || status === 410) await store.delete(key);
     return json({ ok: status >= 200 && status < 300, status }, status >= 200 && status < 300 ? 200 : 502);

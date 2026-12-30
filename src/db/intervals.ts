@@ -8,6 +8,7 @@
 //  - une saisie manuelle sans activité correspondante reste telle quelle (règle 4) ;
 //  - une activité déjà intégrée est mise à jour, jamais dupliquée ; supprimée chez intervals.icu, elle est retirée.
 
+import { addDays } from '../engine/dates';
 import { classifyIcu, dedupe, hasDetails, icuLocalDate, toActivity, type IcuActivity } from '../engine/intervals';
 import { newId } from '../engine/library';
 import { matchSession } from '../engine/strava';
@@ -179,7 +180,9 @@ export async function importIntervalsSnapshot(snap: IcuSnapshot, d: AsceseDB = d
       let act: Activity;
       if (ex) {
         const unchanged = ex.date === w.date && ex.sport === w.sport;
-        act = { ...w, id: ex.id, plannedSessionId: unchanged ? ex.plannedSessionId : undefined, rpe: ex.rpe ?? w.rpe, notes: ex.notes };
+        // Mes saisies restent : effort perçu, notes, débrief, et les mesures entrées à la main si intervals.icu n'en a pas.
+        const kept = Object.fromEntries((ex.userKpis ?? []).filter((k) => !w[k] && ex[k]).map((k) => [k, ex[k]]));
+        act = { ...w, ...kept, id: ex.id, plannedSessionId: unchanged ? ex.plannedSessionId : undefined, rpe: ex.rpe ?? w.rpe, notes: ex.notes, reviewedAt: ex.reviewedAt, userKpis: ex.userKpis };
         await d.activities.put(act);
         report.updated++;
         if (unchanged) continue;
@@ -198,11 +201,12 @@ export async function importIntervalsSnapshot(snap: IcuSnapshot, d: AsceseDB = d
           const s = manual.plannedSessionId ? await d.sessions.get(manual.plannedSessionId) : undefined;
           await d.archive.put({ id: manual.id, activity: manual, replacedBy: w.externalId!, sessionWasDone: s?.status === 'done', at: Date.now() });
           await d.activities.delete(manual.id);
-          act = { ...act, rpe: act.rpe ?? manual.rpe, notes: manual.notes, plannedSessionId: s && s.status !== 'cancelled' ? s.id : undefined };
+          act = { ...act, rpe: act.rpe ?? manual.rpe, avgHr: act.avgHr ?? manual.avgHr, avgPower: act.avgPower ?? manual.avgPower, notes: manual.notes, plannedSessionId: s && s.status !== 'cancelled' ? s.id : undefined };
           report.replaced++;
         }
         await d.activities.add(act);
         report.imported++;
+        (report.newIds ??= []).push(act.id);
       }
 
       // Rattachement au plan : même jour, même discipline (une séance déjà prise par un autre réalisé est laissée).
@@ -261,4 +265,16 @@ export async function revertIntervals(d: AsceseDB = db): Promise<{ removed: numb
     await d.intervals.delete('intervals');
   });
   return { removed, restored };
+}
+
+/**
+ * Séances à débriefer après la notification « séance récupérée » : on intègre le dernier relevé,
+ * puis on garde les nouvelles, ou à défaut les séances récupérées des 3 derniers jours pas encore regardées.
+ */
+export async function debriefAfterSync(today: LocalDate, d: AsceseDB = db): Promise<string[]> {
+  const integ = await d.intervals.get('intervals');
+  const r = integ?.enabled ? await syncIntervals({}, d).catch(() => null) : null;
+  if (r?.newIds?.length) return r.newIds;
+  const recent = await d.activities.where('date').between(addDays(today, -2), addDays(today, 1), true, false).toArray();
+  return recent.filter((a) => a.source === 'intervals' && !a.reviewedAt).sort((a, b) => (b.start ?? b.date).localeCompare(a.start ?? a.date)).map((a) => a.id);
 }

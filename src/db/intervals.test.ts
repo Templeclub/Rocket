@@ -154,3 +154,34 @@ describe('mise à jour de la base du téléphone', () => {
     expect(upgraded.verno).toBe(5);
   });
 });
+
+describe('débrief : mes mesures saisies à la main restent', () => {
+  it('une FC et des watts complétés au débrief survivent aux récupérations suivantes, sauf si intervals.icu en fournit', async () => {
+    const { saveDebrief } = await import('./actions');
+    const first = await importIntervalsSnapshot(snap([rouvy('r1', '2026-12-15T07:00:00', 60)]), d);
+    expect(first.newIds).toHaveLength(1);
+    const id = first.newIds![0];
+    await saveDebrief(id, { avgPower: 182, avgHr: 141, rpe: 6 }, d);
+    expect(await d.activities.get(id)).toMatchObject({ avgPower: 182, avgHr: 141, rpe: 6, userKpis: ['avgHr', 'avgPower'] });
+
+    // Rouvy change le titre : la puissance n'est toujours pas fournie, on garde la mienne.
+    const again = await importIntervalsSnapshot(snap([rouvy('r1', '2026-12-15T07:00:00', 60, { name: 'Alpe' })], '2026-12-16T22:00:00Z'), d);
+    expect(again.newIds ?? []).toEqual([]);
+    const kept = await d.activities.get(id);
+    expect(kept).toMatchObject({ title: 'Alpe', avgPower: 182, avgHr: 141, rpe: 6 });
+    expect(kept?.reviewedAt).toBeGreaterThan(0);
+
+    // intervals.icu finit par fournir la FC : la sienne prime.
+    await importIntervalsSnapshot(snap([rouvy('r1', '2026-12-15T07:00:00', 60, { name: 'Alpe', average_heartrate: 138 })], '2026-12-17T13:00:00Z'), d);
+    expect(await d.activities.get(id)).toMatchObject({ avgPower: 182, avgHr: 138 });
+  });
+
+  it('une saisie remplacée par l’activité récupérée lui passe sa FC et ses watts', async () => {
+    const { session } = await createFromTemplate('builtin:out-long', '2026-12-12', d);
+    const { activity: manual } = await markSessionDone(session.id, d);
+    await d.activities.update(manual.id, { avgHr: 128 });
+    await importIntervalsSnapshot(snap([ride('s1', 'SUUNTO', '2026-12-12T09:00:00', 200)]), d);
+    const [a] = await d.activities.where('date').equals('2026-12-12').toArray();
+    expect(a).toMatchObject({ source: 'intervals', avgHr: 128 });
+  });
+});

@@ -16,10 +16,12 @@ import { LongRideSheet } from './components/LongRide';
 import { NavCtx, type Nav, type Overlay } from './hooks';
 import { db } from '../db/db';
 import { bilanWeek } from '../engine/review';
+import { debriefAfterSync } from '../db/intervals';
 import { MonthView } from './views/MonthView';
 import { WeekView } from './views/WeekView';
 import { ActivitySheet, NewSessionSheet, SessionSheet, TemplateSheet } from './views/SessionSheet';
 import { ReviewSheet } from './views/ReviewSheet';
+import { DebriefSheet } from './views/DebriefSheet';
 import { SettingsSheet, SettingsView, type SettingsSection } from './views/SettingsView';
 
 type View = 'week' | 'month' | 'settings';
@@ -52,6 +54,8 @@ function OverlayView({ o }: { o: Overlay }) {
       return <SettingsSheet section={o.section as SettingsSection} />;
     case 'review':
       return <ReviewSheet weekStart={o.weekStart} />;
+    case 'debrief':
+      return <DebriefSheet ids={o.ids} />;
   }
 }
 
@@ -81,14 +85,26 @@ export function App() {
   }, []);
   const replace = useCallback((o: Overlay) => setStack((s) => [...s.slice(0, -1), o]), []);
 
-  // Notification du dimanche : un tap ouvre le bilan (semaine écoulée et semaine à planifier).
+  // Notifications : le dimanche, un tap ouvre le bilan ; après une séance récupérée, son débrief.
   useEffect(() => {
     const openBilan = async () => open({ kind: 'review', weekStart: bilanWeek(todayLocal(), await db.weeks.toArray()) });
     if (new URLSearchParams(location.search).has('bilan')) {
       history.replaceState(null, '', location.pathname);
       void openBilan();
     }
-    const onMsg = (e: MessageEvent) => e.data?.type === 'ascese:bilan' && void openBilan();
+    // Notification « séance récupérée » : on récupère le relevé et on ouvre le débrief.
+    const openDebrief = async () => {
+      const ids = await debriefAfterSync(todayLocal());
+      if (ids.length) open({ kind: 'debrief', ids });
+    };
+    if (new URLSearchParams(location.search).has('debrief')) {
+      history.replaceState(null, '', location.pathname);
+      void openDebrief();
+    }
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'ascese:bilan') void openBilan();
+      if (e.data?.type === 'ascese:debrief') void openDebrief();
+    };
     navigator.serviceWorker?.addEventListener('message', onMsg);
     return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
   }, [open]);

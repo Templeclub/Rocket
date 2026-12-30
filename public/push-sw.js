@@ -82,16 +82,50 @@ async function asceseWeeklyText(now) {
 }
 self.asceseWeeklyText = asceseWeeklyText;
 
+/**
+ * Nature de la notification : le serveur retient seulement « weekly » ou « session » et l'heure (/api/push?action=last).
+ * Sans réponse : le dimanche soir c'est le bilan, sinon une séance récupérée.
+ */
+async function asceseKind(now = new Date(), f = typeof fetch === 'function' ? fetch : null) {
+  try {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+    const r = await f('/api/push?action=last', { cache: 'no-store', signal: ctrl && ctrl.signal });
+    if (timer) clearTimeout(timer);
+    const last = await r.json();
+    if ((last.kind === 'weekly' || last.kind === 'session') && now - new Date(last.at) < 12 * 3600 * 1000) return last.kind;
+  } catch (e) {
+    /* hors ligne : on devine */
+  }
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(now);
+  const wd = parts.find((p) => p.type === 'weekday').value;
+  const h = Number(parts.find((p) => p.type === 'hour').value);
+  return wd === 'Sun' && h >= 18 && h <= 21 ? 'weekly' : 'session';
+}
+
+/** Texte de la notification « séance récupérée » : rien n'est encore sur le téléphone, on invite au débrief. */
+function asceseSessionText() {
+  return { title: 'Séance récupérée', body: 'Ouvre Ascèse pour son débrief : qualité par rapport au prévu et mesures à compléter.' };
+}
+
+async function asceseNotification(now = new Date(), f) {
+  const kind = await asceseKind(now, f);
+  if (kind === 'session') return { ...asceseSessionText(), tag: 'ascese-seance', url: '/?debrief=1', kind };
+  const t = await asceseWeeklyText(now);
+  return { ...t, tag: 'ascese-bilan', url: '/?bilan=1', kind };
+}
+self.asceseNotification = asceseNotification;
+
 self.addEventListener('push', (event) => {
   event.waitUntil(
-    asceseWeeklyText().then((t) =>
+    asceseNotification().then((t) =>
       self.registration.showNotification(t.title, {
         body: t.body,
         icon: '/icon-192.png',
         badge: '/icon-192.png',
-        tag: 'ascese-bilan',
+        tag: t.tag,
         lang: 'fr',
-        data: { url: '/?bilan=1' },
+        data: { url: t.url, kind: t.kind },
       }),
     ),
   );
@@ -99,12 +133,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/?bilan=1';
+  const data = event.notification.data || {};
+  const url = data.url || '/?bilan=1';
+  const type = data.kind === 'session' ? 'ascese:debrief' : 'ascese:bilan';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => new URL(c.url).origin === self.location.origin);
       if (open) {
-        open.postMessage({ type: 'ascese:bilan' });
+        open.postMessage({ type });
         return open.focus();
       }
       return self.clients.openWindow(url);

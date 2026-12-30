@@ -160,6 +160,24 @@ export const CONFIG = {
     name: 'Sortie de 6 h',
   },
 
+  /** Débrief d'une séance importée : comparaison au prévu (durée, puissance ou FC). */
+  debrief: {
+    /** Durée faite / prévue : complète à partir de ce ratio, un peu courte au-dessus du second, plus longue au-delà du troisième. */
+    completeRatio: 0.9,
+    shortRatio: 0.75,
+    longRatio: 1.2,
+    /** Puissance moyenne / puissance moyenne visée : au-dessus, plus dur que prévu ; en dessous (séance clé), en dessous des cibles. */
+    powerHighRatio: 1.08,
+    powerLowRatio: 0.88,
+    /** Puissance des récupérations entre répétitions (% FTP), pour calculer la moyenne visée. */
+    recoveryFtpPct: 50,
+    /** Séance d'endurance : blocs tous sous ce % de FTP (haut de la Z2). */
+    enduranceMaxFtpPct: 75,
+    /** Marge de FC (bpm) au-dessus de la zone visée avant de le signaler, et en dessous pour une séance clé. */
+    hrHighMarginBpm: 4,
+    hrLowMarginBpm: 6,
+  },
+
   /** Suivi du programme (évaluation en haut de chaque semaine). */
   progress: {
     /** Semaines terminées prises en compte. */

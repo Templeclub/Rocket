@@ -17,6 +17,7 @@ import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useNav, useSessionActions, useSettings } from '../hooks';
 import { SportGlyph } from '../components/SportGlyph';
+import { debriefOf, DebriefView } from './DebriefSheet';
 
 const btn = 'h-11 rounded-xl px-4 font-medium';
 const primary = `${btn} bg-sport flex-1`;
@@ -177,6 +178,16 @@ export function SessionSheet({ id }: { id: string }) {
             </button>
           </div>
           {activity ? <ActivitySummary a={activity} /> : <p className="text-sm text-muted mt-1">Rien de saisi.</p>}
+          {activity && (
+            <div className="mt-2.5 pt-2.5 border-t border-line space-y-2">
+              <DebriefView d={debriefOf(activity, session, settings)} />
+              {debriefOf(activity, session, settings).missing.length > 0 && (
+                <button className="text-sm text-accent font-medium" onClick={() => nav.open({ kind: 'debrief', ids: [activity.id] })}>
+                  Compléter les mesures
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm pt-1">

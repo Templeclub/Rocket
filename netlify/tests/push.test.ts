@@ -3,6 +3,7 @@ import { authToken } from '../lib/auth.mjs';
 import { parisClock, vapidJwt, vapidKeys } from '../lib/webpush.mjs';
 import { handle } from '../functions/push.mjs';
 import { run } from '../functions/push-weekly.mjs';
+import { run as runSync } from '../functions/intervals-sync.mjs';
 import { memoryStore } from './memory-store';
 
 const PHRASE = 'une phrase secrète assez longue';
@@ -73,5 +74,31 @@ describe('push web', () => {
     expect(await run(env, store, new Date('2027-01-03T18:30:00Z'), f)).toMatchObject({ skipped: true });
     // Été : 19 h à Paris = 17 h UTC.
     expect(parisClock(new Date('2027-04-11T17:00:00Z'))).toEqual({ weekday: 7, hour: 19, date: '2027-04-11' });
+  });
+
+  it('après la récupération de 14 h ou 23 h : une notification « séance » seulement pour une séance nouvelle, si l’abonnement l’accepte', async () => {
+    const push = memoryStore();
+    const icu = memoryStore();
+    await call(push, 'subscribe', { subscription: SUB });
+    await call(push, 'subscribe', { subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/nope' }, sessions: false });
+    let acts: Record<string, unknown>[] = [{ id: 'a1', start_date_local: '2026-12-15T07:00:00', type: 'Ride', moving_time: 3600 }];
+    const sent: string[] = [];
+    const f = (async (u: string) => {
+      if (u.includes('intervals.icu')) return new Response(JSON.stringify(acts), { headers: { 'content-type': 'application/json' } });
+      sent.push(u);
+      return new Response(null, { status: 201 });
+    }) as unknown as typeof fetch;
+    const icuEnv = { icuKey: 'k', athlete: 'i1', key: PHRASE };
+    const p = { store: push, env };
+    // Premier relevé : tout serait nouveau, pas de notification.
+    expect(await runSync(icuEnv, icu, new Date('2026-12-16T13:00:00Z'), f, p)).toMatchObject({ fresh: 0, notified: 0 });
+    // Rien de neuf à 23 h.
+    expect(await runSync(icuEnv, icu, new Date('2026-12-16T22:00:00Z'), f, p)).toMatchObject({ fresh: 0, notified: 0 });
+    acts = [...acts, { id: 'a2', start_date_local: '2026-12-17T07:00:00', type: 'VirtualRide', moving_time: 3600 }];
+    expect(await runSync(icuEnv, icu, new Date('2026-12-17T13:00:00Z'), f, p)).toMatchObject({ fresh: 1, notified: 1 });
+    expect(sent).toEqual([SUB.endpoint]);
+    // Le service worker lit seulement la nature de la notification, sans phrase secrète ni donnée d'entraînement.
+    const last = await (await call(push, 'last', undefined, undefined, false)).json();
+    expect(last).toEqual({ kind: 'session', at: '2026-12-17T13:00:00.000Z' });
   });
 });
